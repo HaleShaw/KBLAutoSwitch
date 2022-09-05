@@ -1,5 +1,6 @@
-﻿/*tong(【自动切换输入法】)
-	脚本: KBLAutoSwitch自动切换输入法
+/*tong(【自动切换输入法】)
+	版本: v2.3.2
+    脚本: KBLAutoSwitch自动切换输入法
 	作者: tong
 */
 
