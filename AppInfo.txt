@@ -1,3 +1,3 @@
 最新版本:v2.3.4
 下载地址:https://gitee.com/flyinclouds/KBLAutoSwitch/raw/master/KBLAutoSwitch.ahk
-ahk文件大小:127327
+ahk文件大小:127450
