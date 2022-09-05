@@ -1,2 +1,2 @@
 最新版本:v2.3.3
-下载地址:https://gitee.com/flyinclouds/KBLAutoSwitch/raw/master/KBLAutoSwitch.txt
+下载地址:https://gitee.com/flyinclouds/KBLAutoSwitch/raw/master/KBLAutoSwitch.ahk
