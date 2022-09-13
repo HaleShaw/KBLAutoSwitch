@@ -1,6 +1,6 @@
 最新版本:v2.3.4
 更新地址:http://mirrors.aliyun.com/centos/7.9.2009/isos/x86_64/CentOS-7-x86_64-Minimal-2207-02.iso
-ahk文件大小:134686
+ahk文件大小:134684
 交流群:https://jq.qq.com/?_wv=1027&k=A3F0yfcy
 交流群信息:548517941【KBLAutoSwitch交流群】
 帮助文档:https://docs.qq.com/doc/DWHFxVXBNbWNxcWpa
