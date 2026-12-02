@@ -1,43 +1,43 @@
-﻿/*tong(【自动切换输入法】)
-	版本: v2.4.2
-	脚本: KBLAutoSwitch自动切换输入法
-	作者: tong
-*/
+﻿; KBLAutoSwitch：根据窗口规则切换输入法，并以托盘、指针和浮窗提示实际状态。
+; 原作者：tong  ·  维护：HaleShaw
+;@Ahk2Exe-SetName KBLAutoSwitch
+;@Ahk2Exe-SetDescription KBLAutoSwitch 自动切换输入法
+;@Ahk2Exe-SetFileVersion 2.5.0.0
+;@Ahk2Exe-SetProductVersion 2.5.0
+#Requires AutoHotkey v1.1.33+
+#NoEnv
+#NoTrayIcon
 
-Label_ScriptSetting: ; 脚本前参数设置
-	Process, Priority, , Realtime					;脚本高优先级
+Label_ScriptSetting:
 	#MenuMaskKey vkE8
-	#Persistent										;让脚本持久运行(关闭或ExitApp)
-	#SingleInstance Force							;允许多例运行，通过Single_Run限制单例
-	#WinActivateForce								;强制激活窗口
-	#MaxHotkeysPerInterval 2000						;时间内按热键最大次数
-	#HotkeyModifierTimeout 100						;按住modifier后(不用释放后再按一次)可隐藏多个当前激活窗口
-	SetBatchLines, -1								;脚本全速执行
-	SetControlDelay -1								;控件修改命令自动延时,-1无延时，0最小延时
-	CoordMode Menu Window							;坐标相对活动窗口
-	CoordMode Mouse Screen							;鼠标坐标相对于桌面(整个屏幕)
-	ListLines, Off									;不显示最近执行的脚本行
-	SendMode Input									;更速度和可靠方式发送键盘点击
-	SetTitleMatchMode 2								;窗口标题模糊匹配;RegEx正则匹配
-	DetectHiddenWindows on							;显示隐藏窗口
+	#Persistent
+	#SingleInstance Off
+	#WinActivateForce
+	#MaxHotkeysPerInterval 2000
+	#HotkeyModifierTimeout 100
+	SetBatchLines, -1
+	SetControlDelay -1
+	CoordMode Menu Window
+	CoordMode Mouse Screen
+	ListLines, Off
+	SendMode Input
+	SetTitleMatchMode 2
+	DetectHiddenWindows on
 	SetWorkingDir, %A_ScriptDir%
 
-
-Label_DefVar: ; 初始化变量
-	global StartTick:=A_TickCount ; 启动开始时间
-	global ScriptIniting := 1 ; 脚本初始化中
+Label_DefVar:
+	global StartTick:=A_TickCount
 	global APPName := "KBLAutoSwitch"
-	global APPVersion := "2.4.2"
-	global INI := A_ScriptDir "\KBLAutoSwitch.ini" ; 配置文件
-	global AutoSwitchFrequency := 0 ; 自动切换次数统计
-	global APPType := RegExMatch(APPVersion, "\d*\.\d*\.\d*\.\d*")?"（测试版）":"",APPVersion := APPVersion APPType
-	; 固定变量初始化
-	global State_ShowTime := 1000 ; 信息提示时间
-	global FontType := "Microsoft YaHei" ; 字体类型
-	global CN_Code:=0x804,EN_Code:=0x409 ; KBL代码
-	global Display_Cn := "中",Display_CnEn := "英",Display_En := "En" ; KBL提示信息
-	global Auto_Reload_MTime:=2000 ; 自动重载时间
-	; 创建INI配置文件参数变量
+	global APPVersion := "2.5.0"
+	global INI := A_ScriptDir "\KBLAutoSwitch.ini"
+	global AutoSwitchFrequency := 0
+
+	global State_ShowTime := 1000
+	global FontType := "Microsoft YaHei"
+	global CN_Code:=0x804,EN_Code:=0x409
+	global Display_Cn := "中",Display_CnEn := "英",Display_En := "ENG"
+	global Auto_Reload_MTime:=2000
+
 	global Auto_Launch,Launch_Admin,Auto_Switch,Default_Keyboard
 	global TT_OnOff_Style,TT_Display_Time,TT_Font_Size,TT_Transparency,TT_Shift,TT_Pos_Coef
 	global Tray_Display,Tray_Display_KBL,Tray_Double_Click,Tray_Display_Style
@@ -52,30 +52,12 @@ Label_DefVar: ; 初始化变量
 	global Custom_Win_Group,Custom_Hotstring
 	global INI_CN,INI_CNEN,INI_EN
 
-Label_AdminLaunch: ; 管理员启动
-	iniread, Launch_Admin, %INI%, 基本设置, 管理员启动, 1
-	if (!A_IsAdmin && Launch_Admin=1)
-	{
-	    try
-	    {
-	        if A_IsCompiled
-	            Run *RunAs "%A_ScriptFullPath%" /restart
-	        else
-	            Run *RunAs "%A_AhkPath%" /restart "%A_ScriptFullPath%"
-	    }catch{
-	    	MsgBox, 1,, 以【管理员权限】启动失败！将以普通权限启动，管理员应用窗口将失效！
-			IfMsgBox OK
-			{
-				if A_IsCompiled
-	            	Run "%A_ScriptFullPath%" /restart
-	       		else
-	            	Run "%A_AhkPath%" /restart "%A_ScriptFullPath%"
-			}
-	    }
-	    ExitApp
-	}
+	KblDispatch()
+	OnExit("ExitFunc")
+	OnError("KblUnhandled")
 
-Label_SystemVersion: ; 获取win系统版本
+; 启动：读取显示器、系统布局和配置，之后才注册驻留接口。
+Label_SystemVersion:
 	global OSVersion := StrReplace(A_OSVersion, ".")
 	If (OSVersion="WIN_7")
 		OSVersion := 7
@@ -86,7 +68,7 @@ Label_SystemVersion: ; 获取win系统版本
 	Else
 		OSVersion := 0
 
-Label_WindowsMonitor: ; 获取windows显示器信息
+Label_WindowsMonitor:
 	OnMessage(0x007E, "monitorChange")
 	SysGet, MonitorCount, MonitorCount
 	global MonitorAreaObjects := Object()
@@ -102,7 +84,7 @@ Label_WindowsMonitor: ; 获取windows显示器信息
 	    MonitorAreaObjects[A_Index] := MonitorAreaObject
 	}
 
-Label_SystemVersion_Var: ; 设置win系统版本对应变量
+Label_SystemVersion_Var:
 	global Ico_path := Object()
 	global Ico_num := Object()
 	If (OSVersion=10){
@@ -147,29 +129,20 @@ Label_SystemVersion_Var: ; 设置win系统版本对应变量
 		Ico_path["退出"] := "shell32.dll",Ico_num["退出"] := 3
 	}
 
-Label_KBLDetect: ; 从注册表检测KBL
-	KBLObj := Object()
-	Loop, Reg, HKEY_CURRENT_USER\Keyboard Layout\Preload, V
-	{
-	    RegRead, OutputVar
-	    OutputVar := SubStr(OutputVar,-2)
-	    KBLObj[OutputVar] := 1
-	}
-	If KBLObj.HasKey(804){
-	    If KBLObj.HasKey(409)
-	        KBLEnglish_Exist := 1
-	    Else
-	        KBLEnglish_Exist := 0
-	}Else{
-		MsgBox,16,,未安装【中文】输入法，请安装中文输入法后重试！
-		ExitApp
+Label_KBLDetect:
+	global KBLEnglish_Exist := GetLoadedImeLayout(EN_Code)!=0
+	If (!KBLEnglish_Exist) {
+		Loop, Reg, HKEY_CURRENT_USER\Keyboard Layout\Preload, V
+		{
+			RegRead, OutputVar
+			If (SubStr(OutputVar,-2)="409")
+				KBLEnglish_Exist := 1
+		}
 	}
 
-Label_ReadINI: ; 读取INI配置文件
-	if !FileExist(INI)
-		Gosub,Label_Init_INI
+Label_ReadINI:
+	IniRead, Launch_Admin, %INI%, 基本设置, 管理员启动, 1
 
-	; 读取基本设置
 	iniread, Auto_Launch, %INI%, 基本设置,开机自启, 0
 	iniread, Auto_Switch, %INI%, 基本设置, 自动切换, 1
 	iniread, Default_Keyboard, %INI%, 基本设置, 默认输入法, 1
@@ -189,14 +162,12 @@ Label_ReadINI: ; 读取INI配置文件
 	iniread, Cur_Launch_Style, %INI%, 基本设置,鼠标指针样式, 原版
 	iniread, Cur_Size, %INI%, 基本设置,鼠标指针对应分辨率, 0
 
-	; 读取屏蔽窗口列表
 	iniread, Disable_HotKey_App_List, %INI%, 热键屏蔽窗口列表
 	iniread, Disable_Switch_App_List, %INI%, 切换屏蔽窗口列表
 	iniread, Disable_TTShow_App_List, %INI%, 切换提示屏蔽窗口列表
 	iniread, No_TwiceSwitch_App_List, %INI%, 二次切换屏蔽窗口列表
 	iniread, FocusControl_App_List, %INI%, 焦点控件切换窗口列表
 
-	; 读取热键
 	iniread, Hotkey_Add_To_Cn, %INI%, 热键设置,添加至中文窗口, %A_Space%
 	iniread, Hotkey_Add_To_CnEn, %INI%, 热键设置,添加至英文(中文)窗口, %A_Space%
 	iniread, Hotkey_Add_To_En, %INI%, 热键设置,添加至英文输入法窗口, %A_Space%
@@ -212,15 +183,13 @@ Label_ReadINI: ; 读取INI配置文件
 	iniread, Hotkey_Stop_KBLAS, %INI%, 热键设置,停止自动切换, %A_Space%
 	iniread, Hotkey_Get_KeyBoard, %INI%, 热键设置,获取输入法IME代码, %A_Space%
 
-	; 读取特殊热键
 	iniread, Hotkey_Left_Shift, %INI%, 特殊热键,左Shift, 1
 	iniread, Hotkey_Right_Shift, %INI%, 特殊热键,右Shift, 2
 	iniread, Hotkey_Left_Ctrl, %INI%, 特殊热键,左Ctrl, 0
 	iniread, Hotkey_Right_Ctrl, %INI%, 特殊热键,右Ctrl, 0
 	iniread, Hotkey_Left_Alt, %INI%, 特殊热键,左Alt, 0
 	iniread, Hotkey_Right_Alt, %INI%, 特殊热键,右Alt, 0
-	
-	; 读取高级设置
+
 	iniread, Open_Ext, %INI%, 高级设置, 内部关联, %A_Space%
 	iniread, Outer_InputKey_Compatible, %INI%, 高级设置, 快捷键兼容, 1
 	iniread, Left_Mouse_ShowKBL, %INI%, 高级设置, 左键点击输入位置显示输入法状态, 1|全局窗口
@@ -232,19 +201,15 @@ Label_ReadINI: ; 读取INI配置文件
 	iniread, TrayTipContent, %INI%, 高级设置, 托盘提示内容, %A_Space%
 	iniread, AutoCheckUpdate, %INI%, 高级设置, 自动检查更新, 0
 
-	; 读取自定义窗口组和自定义操作
 	iniread, Custom_Win_Group, %INI%, 自定义窗口组
 	iniread, Custom_Hotstring, %INI%, 自定义操作
-	
-	; 读取分组
+
 	iniread, INI_CN, %INI%, 中文窗口
 	IniRead, INI_CNEN, %INI%, 英文窗口
 	IniRead, INI_EN, %INI%, 英文输入法窗口
 
-	; 读取信息变量
 	iniread, LatestCheckDateTime, %INI%, 信息变量, 最近检查更新日期, 2000-01-01 00:00:00
 
-	; 设置自定义窗口组
 	global WinMenuObj := Object()
 	global Custom_Win_Group_Cn,Custom_Win_Group_CnEn,Custom_Win_Group_En
 	global groupNameList := "无",groupNameObj := Object(),groupNumObj := Object()
@@ -253,15 +218,17 @@ Label_ReadINI: ; 读取INI配置文件
 	Loop, parse, Custom_Win_Group, `n, `r
 	{
 		MyVar := StrSplit(Trim(A_LoopField), "=")
+		If (MyVar.Length()<4 || MyVar[2]="")
+			Continue
 		groupNum := MyVar[1]
 		groupName := MyVar[2]
 		groupState := MyVar[3]
-		groupVal := MyVar[4]			
+		groupVal := MyVar[4]
 		groupNameList .= "|" groupName
 		groupNameObj[groupName] := groupNum
 		groupNumObj[groupNum] := groupName
 		getINISwitchWindows(groupVal,groupName,"|")
-		If (Auto_Switch=1){ ; 添加自定组到自动切换组
+		If (Auto_Switch=1){
 			Switch groupState
 			{
 				Case 1:GroupAdd, cn_ahk_group_custom, ahk_group%A_Space%%groupName%
@@ -271,76 +238,72 @@ Label_ReadINI: ; 读取INI配置文件
 		}
 	}
 
-	; 设置自动切换输入法窗口组
 If (Auto_Switch=1) {
-	getINISwitchWindows(INI_CN,"cn_ahk_group") ; 中文输入法中文模式窗口
-	getINISwitchWindows(INI_CNEN,"cnen_ahk_group")  ; 中文输入法英文文模式窗口
-	If (KBLEnglish_Exist=0)
-		getINISwitchWindows(INI_EN,"cnen_ahk_group") ; 英文输入法窗口
-	Else
-		getINISwitchWindows(INI_EN,"en_ahk_group") ; 英文输入法窗口
-	;-------------------------------------------------------
-	; 不切换窗口组
-	GroupAdd, unswitch_ahk_group, ahk_class tooltips_class32 ; 任务栏小箭头
+	getINISwitchWindows(INI_CN,"cn_ahk_group")
+	getINISwitchWindows(INI_CNEN,"cnen_ahk_group")
+	getINISwitchWindows(INI_EN,"en_ahk_group")
+
+	GroupAdd, unswitch_ahk_group, ahk_class tooltips_class32
 	GroupAdd, unswitch_ahk_group_after, ahk_class Qt5QWindowToolSaveBits
 	GroupAdd, unswitch_ahk_group_after, ahk_class Windows.UI.Core.CoreWindow
 	GroupAdd, unswitch_ahk_group_after, ahk_exe HipsTray.exe
 	GroupAdd, unswitch_ahk_group_after, ahk_exe rundll32.exe
-	GroupAdd, unswitch_ahk_group_before, ahk_class MultitaskingViewFrame ; alt+tab切换
-	GroupAdd, unswitch_ahk_group_before, ahk_class TaskListThumbnailWnd ; 窗口缩略图
-	GroupAdd, unswitch_ahk_group_before, ahk_class Shell_TrayWnd ; 任务栏
-	GroupAdd, unswitch_ahk_group_before, ahk_class NotifyIconOverflowWindow ; 任务栏小箭头
+	GroupAdd, unswitch_ahk_group_before, ahk_class MultitaskingViewFrame
+	GroupAdd, unswitch_ahk_group_before, ahk_class TaskListThumbnailWnd
+	GroupAdd, unswitch_ahk_group_before, ahk_class Shell_TrayWnd
+	GroupAdd, unswitch_ahk_group_before, ahk_class NotifyIconOverflowWindow
 }
-	; 默认焦点控件窗口
-	GroupAdd, focus_control_ahk_group, ahk_exe ApplicationFrameHost.exe ; uwp应用
-	GroupAdd, focus_control_ahk_group, ahk_exe explorer.exe ; 文件资源管理器
-	
-	; 获取输入光标位置sleep组
-	GroupAdd, GetCaretSleep_ahk_group, ahk_class Chrome_WidgetWin_1 ; Chromium类应用
-	
-	; 输入法输入候选窗口
-	GroupAdd, IMEInput_ahk_group, ahk_class SoPY_Comp			; 搜狗输入法
-	GroupAdd, IMEInput_ahk_group, ahk_class SoWB_Comp			; 搜狗五笔输入法
-	GroupAdd, IMEInput_ahk_group, ahk_class QQWubiCompWndII		; QQ五笔输入法
-	GroupAdd, IMEInput_ahk_group, ahk_class QQPinyinCompWndTSF	; QQ拼音输入法
-	GroupAdd, IMEInput_ahk_group, ahk_class PalmInputUICand 	; 手心输入法
-	GroupAdd, IMEInput_ahk_group, ahk_class i)^ATL: 			; 冰凌五笔输入法
 
+	GroupAdd, focus_control_ahk_group, ahk_exe ApplicationFrameHost.exe
+	GroupAdd, focus_control_ahk_group, ahk_exe explorer.exe
 
-Label_DisableAppList: ; 读取屏蔽窗口列表
-	getINISwitchWindows(Disable_HotKey_App_List,"DisableHotKeyAppList_ahk_group") ; 热键屏蔽
-	getINISwitchWindows(Disable_Switch_App_List,"DisableSwitchAppList_ahk_group") ; 切换屏蔽
-	getINISwitchWindows(Disable_TTShow_App_List,"DisableTTShowAppList_ahk_group") ; 切换提示屏蔽
-	getINISwitchWindows(No_TwiceSwitch_App_List,"NoTwiceSwitchAppList_ahk_group") ; 二次切换屏蔽窗口列表
+	GroupAdd, GetCaretSleep_ahk_group, ahk_class Chrome_WidgetWin_1
+
+	GroupAdd, IMEInput_ahk_group, ahk_class SoPY_Comp
+	GroupAdd, IMEInput_ahk_group, ahk_class SoWB_Comp
+	GroupAdd, IMEInput_ahk_group, ahk_class QQWubiCompWndII
+	GroupAdd, IMEInput_ahk_group, ahk_class QQPinyinCompWndTSF
+	GroupAdd, IMEInput_ahk_group, ahk_class PalmInputUICand
+	GroupAdd, IMEInput_ahk_group, ahk_class i)^ATL:
+
+Label_DisableAppList:
+	getINISwitchWindows(Disable_HotKey_App_List,"DisableHotKeyAppList_ahk_group")
+	getINISwitchWindows(Disable_Switch_App_List,"DisableSwitchAppList_ahk_group")
+	getINISwitchWindows(Disable_TTShow_App_List,"DisableTTShowAppList_ahk_group")
+	getINISwitchWindows(No_TwiceSwitch_App_List,"NoTwiceSwitchAppList_ahk_group")
 	getINISwitchWindows(FocusControl_App_List,"focus_control_ahk_group")
 
-Label_Hotstring: ; 自定义操作
-	global TarFunList := Object(),TarHotFunFlag := 0
+Label_Hotstring:
+	global TarFunList := {}, TarHotFunFlag := 0
 	Loop, parse, Custom_Hotstring, `n, `r
 	{
-		MyVar := StrSplit(Trim(A_LoopField), "=")
-		TargroupName := groupNumObj[MyVar[2]]
-		TarHotFlag := SubStr(MyVar[3], 1, 2)
-		TarHotVal := SubStr(MyVar[3], 3)
-		Hotkey, IfWinActive, ahk_group%A_Space%%TargroupName%
-		Loop, parse, TarHotVal, "|"
+		Row := StrSplit(Trim(A_LoopField), "=",,5), Group := groupNumObj[Row[2]], Action := Row[4]+0
+		If (Row.Length()<4 || Group="" || Action<1 || Action>6)
+			Continue
+		Context := Func("KblCustomContext").Bind(Group)
+		Hotkey, If, %Context%
+		Keys := SubStr(Row[3],3), Method := SubStr(Row[3],1,2)
+		Loop, parse, Keys, |
 		{
-			TarFunList[A_LoopField] := MyVar[4]
-			If (TarHotFlag="s-")
-				Hotstring(":*XB0:" A_LoopField, "TarHotFun")
-			Else If (TarHotFlag="k-")
-				try Hotkey, %A_LoopField%, TarHotFun
+			If (A_LoopField="")
+				Continue
+			Handler := Func("KblCustomAction").Bind(Action)
+			If (Method="s-")
+				Try Hotstring(":*XB0:" A_LoopField, Handler)
+			Else If (Method="k-")
+				Try Hotkey, %A_LoopField%, %Handler%
 		}
 	}
+	Hotkey, If
 
-Label_ReadExtRunList: ; 读取内部关联
+Label_ReadExtRunList:
 	If (Open_Ext!=""){
-		global openExtRunList := Object() ; 内部关联路径加参数
-    	global openExtRunList_Parm := Object() ; 内部关联参数
-    	global openExtRunList_num := ReadExtRunList(Open_Ext,"ini|folder") ; 读取内部关联返回数量
-	}  
+		global openExtRunList := Object()
+	global openExtRunList_Parm := Object()
+	global openExtRunList_num := ReadExtRunList(Open_Ext,"ini|folder")
+	}
 
-Label_IcoLaunch: ; 根据Win明暗主题设置图标所在路径
+Label_IcoLaunch:
 	Gosub, Label_ReadExistIcoStyles
 	global SystemUsesLightTheme
 	RegRead, SystemUsesLightTheme, HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize, SystemUsesLightTheme
@@ -350,7 +313,7 @@ Label_IcoLaunch: ; 根据Win明暗主题设置图标所在路径
 		AENico_path = %A_ScriptDir%\Icos\%Tray_Display_Style%\%SystemUsesLightTheme_Str%_A_EN.ico
 		CNico_path = %A_ScriptDir%\Icos\%Tray_Display_Style%\%SystemUsesLightTheme_Str%_Cn.ico
 		CNENico_path = %A_ScriptDir%\Icos\%Tray_Display_Style%\%SystemUsesLightTheme_Str%_CnEn.ico
-		ENico_path = %A_ScriptDir%\Icos\%Tray_Display_Style%\%SystemUsesLightTheme_Str%_En.ico	
+		ENico_path = %A_ScriptDir%\Icos\%Tray_Display_Style%\%SystemUsesLightTheme_Str%_En.ico
 		global ACNIcon := LoadPicture(ACNico_path,,ImageType)
 		global AENIcon := LoadPicture(AENico_path,,ImageType)
 		global CNIcon := LoadPicture(CNico_path,,ImageType)
@@ -358,9 +321,9 @@ Label_IcoLaunch: ; 根据Win明暗主题设置图标所在路径
 		global ENIcon := LoadPicture(ENico_path,,ImageType)
 	}
 
-Label_CurLaunch: ; 鼠标指针初始化
+Label_CurLaunch:
 	Gosub, Label_ReadExistCurStyles
-	global ExistCurSize := "" ; 鼠标指针分辨率字符串
+	global ExistCurSize := ""
 	Loop Files, %A_ScriptDir%\Curs\%Cur_Launch_Style%\*, D
 		ExistCurSize := ExistCurSize "|" A_LoopFileName
 	If (Cur_Launch=1){
@@ -404,7 +367,7 @@ Label_CurLaunch: ; 鼠标指针初始化
 			CurPathObj[9] := getCurPath(Cur_Launch_Style,k,"APPSTARTING")
 			CurPathObj[10] := getCurPath(Cur_Launch_Style,k,"WAIT")
 			CurPathObj[11] := getCurPath(Cur_Launch_Style,k,"HAND")
-			
+
 			CurPathObj[12] := getCurPath(Cur_Launch_Style,k,"CROSS")
 			CurPathObj[13] := getCurPath(Cur_Launch_Style,k,"HELP")
 			CurPathObj[14] := getCurPath(Cur_Launch_Style,k,"NO")
@@ -415,61 +378,30 @@ Label_CurLaunch: ; 鼠标指针初始化
 			CurPathObj[18] := getCurPath(Cur_Launch_Style,k,"SIZENS")
 			CurPathObj[19] := getCurPath(Cur_Launch_Style,k,"SIZENWSE")
 			CurPathObj[20] := getCurPath(Cur_Launch_Style,k,"SIZEWE")
-			
+
 			CurPathObjs[k] := CurPathObj
 		}
 	}
 
-Label_AutoRun: ; 开机自启
-	SplitPath, A_ScriptName , , , , OutNameNoExt
-	RegRead, Auto_Launch_reg, HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run, %OutNameNoExt%
-	Auto_Launch_reg := Auto_Launch_reg=A_ScriptDir "\" OutNameNoExt ".exe" ? 1 : 0
-	If(Auto_Launch!=Auto_Launch_reg){
-		Auto_Launch_reg:=Auto_Launch
-		If(Auto_Launch){
-			RegWrite, REG_SZ, HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run, %OutNameNoExt%, %A_ScriptDir%\%OutNameNoExt%.exe
-		}Else{
-			RegDelete, HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run, %OutNameNoExt%
-		}
-	}	
+Label_AutoRun:
+	KblAutostart()
 
-Label_NecessaryVar:	; 定义必要变量
-	global lastKBLCode56,LastKBLState56 ; 切换输入法标志
-	global shellMessageFlag := 1 ; 窗口切换标志
-	global NextChangeFlag := 0 ; 下次切换标志
-	global CheckDateTimeInterval := 0 ; 距离上次检查更新天数
-	global AutoCheckOnceFlag := 1 ; 一次检测更新标志
-	global KBLTempFilePath := A_Temp "\KBLAutoSwitch.ahk"
-	global KBLDownloadPath := A_Temp "\KBLDownload.ahk"
-	global SwitchTT_id,TT_Edit_Hwnd,TT_Edit_Hwnd1 ; Gui和控件句柄
-	global LastKBLState,LastCapsState,LastMonitorNum,gl_Active_IMEwin_id ; 前一个KBL、大小写、屏幕编号状态，及激活窗口IME句柄
-	; 默认输入法调整
+Label_NecessaryVar:
+	global ImeQueue := [], ImeTapDown := {}, KblReady := 0
+	global SwitchTT_id, SwitchTT1_id, TT_Edit_Hwnd, TT_Edit_Hwnd1, LastKBLState := -2, LastCapsState := -1, LastMonitorNum := 0
 	global Real_Default_Keyboard := Default_Keyboard
 	If (KBLEnglish_Exist=0 && Default_Keyboard=3)
 		Real_Default_Keyboard := 2
-	GuiTTColorObj := StrSplit(GuiTTColor, "|") ; Gui颜色
+	GuiTTColorObj := StrSplit(GuiTTColor, "|")
 	global GuiTTBackCnColor:=GuiTTColorObj[1],GuiTTBackEnColor:=GuiTTColorObj[2],GuiTTCnColor:=GuiTTColorObj[3],GuiTTEnColor:=GuiTTColorObj[4]
-	Enter_Inputing_ContentObj := StrSplit(Enter_Inputing_Content, "|") ; 上屏
-	global Enter_Inputing_Content_Core := Enter_Inputing_ContentObj[1],Enter_Inputing_Content_CnTo := Enter_Inputing_ContentObj[2]
-	global ImmGetDefaultIMEWnd := DllCall("GetProcAddress", "Ptr", DllCall("LoadLibrary", "Str", "imm32", "Ptr"), "AStr", "ImmGetDefaultIMEWnd", "Ptr")
-	; 网络信息获取文本地址
-	global AppInfoUrl := "https://gitee.com/flyinclouds/KBLAutoSwitch/raw/master/AppInfo.txt"
-	
-	; 自定义变量
+	Enter_Inputing_ContentObj := StrSplit(Enter_Inputing_Content, "|")
+	global Enter_Inputing_Content_Core := Enter_Inputing_ContentObj[1], Enter_Inputing_Content_CnTo := Enter_Inputing_ContentObj[2]
 	global 启动时间 := A_YYYY "/" A_MM "/" A_DD "  " A_Hour ":" A_Min ":" A_Sec
-	global 权限 := A_IsAdmin=1?"管理员":"非管理员"
-	global 版本 := "v" APPVersion
-	global 启动时长 := 0
-	; 网络信息获取
-	global 最新版本 := "v0.0.0"
-	global 交流群 := "https://jq.qq.com/?_wv=1027&k=A3F0yfcy"
-	global 交流群信息 := "548517941【KBLAutoSwitch交流群】"
-	global 帮助文档 := "https://docs.qq.com/doc/DWHFxVXBNbWNxcWpa"
-	global 下载地址 := "https://wwr.lanzoui.com/b02i9dmsd"
-	global 下载地址提取码 := "fd5v"
-	global github地址 := "https://github.com/flyinclouds/KBLAutoSwitch"
+	global 权限 := A_IsAdmin ? "管理员" : "非管理员", 版本 := "v" APPVersion
+	global 启动时长 := 0, 最新版本, 自动切换次数 := 0
+	KblInitUpdater()
 
-Label_DropDownListData: ; 下拉列表数据
+Label_DropDownListData:
 	global OnOffState := "禁止|开启"
 	global KBLSwitchState := "无|中文|英文(中文)|英文"
 	global TrayFuncState := "无|语言首选项|设置|停止"
@@ -477,12 +409,10 @@ Label_DropDownListData: ; 下拉列表数据
 	global ListViewKBLState := "无|中|英(中)|英"
 	global DefaultCapsLockState := "无|小写|大写"
 
-Label_Init: ; 初始化操作
-	Gosub, Label_Init_ShowKBLGui ; 初始化切换显示GUI
-	Gosub, Label_Init_ResetINI ; 定时检测配置文件
-	
-Label_Left_Mouse_ShowKBL: ; 左键显示输入法
-	StrSplit(Left_Mouse_ShowKBL,"|",,2)
+Label_Init:
+	Gosub, Label_Init_ShowKBLGui
+
+Label_Left_Mouse_ShowKBL:
 	Left_Mouse_ShowKBL_temp := StrSplit(Left_Mouse_ShowKBL,"|",,2)
 	Left_Mouse_ShowKBL_State := Left_Mouse_ShowKBL_temp[1]
 	getINISwitchWindows(Left_Mouse_ShowKBL_temp[2],"Left_Mouse_ShowKBL_WinGroup","|")
@@ -494,7 +424,7 @@ Label_Left_Mouse_ShowKBL: ; 左键显示输入法
 	}
 	getINISwitchWindows(Left_Mouse_ShowKBL_Up,"Left_Mouse_ShowKBL_Up_WinGroup","|")
 
-Label_CreateHotkey:	; 创建热键
+Label_CreateHotkey:
 	Hotkey, IfWinNotActive, ahk_group DisableHotKeyAppList_ahk_group
 	if (Hotkey_Add_To_Cn != "")
 		Hotkey, %Hotkey_Add_To_Cn%, Add_To_Cn
@@ -537,387 +467,576 @@ Label_CreateHotkey:	; 创建热键
 	if (Hotkey_Get_KeyBoard != "")
 		Hotkey, %Hotkey_Get_KeyBoard%, Get_KeyBoard
 
-Label_BoundHotkey: ; 绑定特殊热键
-	If (Outer_InputKey_Compatible=1)
-		extraKey := " Up"
-	BoundHotkey("~LShift" extraKey,Hotkey_Left_Shift)
-	BoundHotkey("~RShift" extraKey,Hotkey_Right_Shift)
+Label_BoundHotkey:
+	extraKey := Outer_InputKey_Compatible=1 ? " Up" : ""
+	BoundHotkey("~LShift Up",Hotkey_Left_Shift)
+	BoundHotkey("~RShift Up",Hotkey_Right_Shift)
 	BoundHotkey("~LControl" extraKey,Hotkey_Left_Ctrl)
 	BoundHotkey("~RControl" extraKey,Hotkey_Right_Ctrl)
 	BoundHotkey("~LAlt" extraKey,Hotkey_Left_Alt)
 	BoundHotkey("~RAlt" extraKey,Hotkey_Right_Alt)
+	Hotkey, IfWinNotActive
 
-Label_SetTimer: ; 定时器等功能
-	If (KBLObj.Length()>1){ ; 定时KBL状态检测
-		If (Tray_Display=1)
-			try Gosub, Label_Create_Tray
-		If ((Tray_Display=1 && Tray_Display_KBL=1) || Cur_Launch=1 || TT_OnOff_Style!=0){
-			Gosub, Label_KBLState_Detect
-			SetTimer, Label_KBLState_Detect, 100
-		}
-	}
-	; 定时重置输入法
+Label_SetTimer:
+	If (Tray_Display=1)
+		Gosub, Label_Create_Tray
 	SetTimer_Reset_KBL_temp := StrSplit(SetTimer_Reset_KBL,"|",,2)
-	SetTimer_Reset_KBL_Time := SetTimer_Reset_KBL_temp[1]
+	global SetTimer_Reset_KBL_Time := SetTimer_Reset_KBL_temp[1]+0
 	getINISwitchWindows(SetTimer_Reset_KBL_temp[2],"SetTimer_Reset_KBL_WinGroup","|")
-
 	global Reset_CapsLock_State := SubStr(Reset_CapsLock, 1, 1)
 	getINISwitchWindows(SubStr(Reset_CapsLock, 3),"Inner_AHKGroup_NoCapsLock","|")
 
-Label_AutoSwitch: ; 监听窗口切换输入法
-	DllCall("ChangeWindowMessageFilter", "UInt", 0x004A, "UInt" , 1) ; 接受非管理员权限RA消息
-	If (Auto_Switch=1){ ; 监听窗口消息
-		DllCall("RegisterShellHookWindow", UInt, A_ScriptHwnd)
-		global shell_msg_num := DllCall("RegisterWindowMessage", Str, "SHELLHOOK")
-		OnMessage(shell_msg_num, "shellMessage")		
-		shellMessage(1,1)
-	}
+Label_AutoSwitch:
+	If (A_IsAdmin)
+		DllCall("ChangeWindowMessageFilterEx", "Ptr", A_ScriptHwnd, "UInt", 0x004A, "UInt", 1, "Ptr", 0)
 	OnMessage(0x004A, "Receive_WM_COPYDATA")
+	If (Auto_Switch=1) {
+		global shell_msg_num := DllCall("RegisterWindowMessageW", "WStr", "SHELLHOOK", "UInt")
+		If (shell_msg_num && DllCall("RegisterShellHookWindow", "Ptr", A_ScriptHwnd))
+			OnMessage(shell_msg_num,"shellMessage")
+	}
 
-Label_End: ; 收尾工作
-	OnExit("ExitFunc") ; 退出执行
-	VarSetCapacity(Ico_path, 0)
-	VarSetCapacity(Ico_num, 0)
-	ScriptIniting := 0 ; 脚本初始化结束
+Label_End:
 	启动时长 := Round((A_TickCount-StartTick)/1000,3) " 秒"
-	Gosub, Label_Change_TrayTip ; 更新托盘提示
-	SetTimer, Label_GetLatestAppInfo, -10 ; 获取最新信息
-	SetTimer, Label_ClearMEM, -1000 ; 清理内存
+	Gosub, Label_Change_TrayTip
+	If (Tray_Display=1)
+		Menu, Tray, Icon
+	KblPublishReady()
+	SetTimer, Label_KBLState_Detect, 65
+	SetTimer, KblMonitorConfig, %Auto_Reload_MTime%
+	If (AutoCheckUpdate>0) {
+		SetTimer, KblFirstUpdate, -3500
+		SetTimer, KblUpdateAuto, 3600000
+	}
+	SetTimer, KblCleanupUpdateStages, -6000
 
-Label_Return: ; 结束标志
+Label_Return:
 Return
 
-;-----------------------------------【程序启动功能】-----------------------------------------------
-Label_KBLState_Detect: ; 输入法状态检测
-	showSwitch()
-Return
-
-ExitFunc() { ; 退出执行-还原鼠标指针
-	DllCall( "SystemParametersInfo", "UInt",0x57, "UInt",0, "UInt",0, "UInt",0 ) ;还原鼠标指针
-	Gosub, Label_CloseKBLDownload
+KblFirstUpdate() {
+	KblUpdateAuto()
 }
 
+Label_KBLState_Detect:
+Label_ImeShellPoll:
+	PollInputLanguage()
+Return
 
-Label_Change_TrayTip: ; 改变托盘图标提示
-	自动切换次数 := Format("{:d}", AutoSwitchFrequency/2)
+ExitFunc(Reason, Code) {
+	global KblLife, KblUpdater
+	If (IsObject(KblLife))
+		DllCall("RemovePropW", "Ptr", A_ScriptHwnd, "WStr", KblLife.Key, "Ptr")
+	DllCall("DeregisterShellHookWindow", "Ptr", A_ScriptHwnd)
+	KblRestoreCursors()
+	If (IsObject(KblUpdater)) {
+		KblDropJob(KblUpdater.Job)
+		If IsObject(KblUpdater.Verified)
+			KblDropJob(KblUpdater.Verified.Job)
+	}
+}
+
+Label_Change_TrayTip:
+	自动切换次数 := AutoSwitchFrequency
 	Transform, TrayTipContent_new, Deref, % TrayTipContent
-	TrayTipContent_new := TrayTipContent_new=""?"KBLAutoSwitch":TrayTipContent_new
-	Menu, Tray, Tip, %TrayTipContent_new%
+	Menu, Tray, Tip, % TrayTipContent_new="" ? APPName : SubStr(TrayTipContent_new,1,127)
 Return
 
-Label_GetLatestAppInfo: ; 获取最新信息
-	try{
-		AppInfo := UrlDownloadToVar(AppInfoUrl)
-		Loop, parse, AppInfo, `n, `r  ; 在 `r 之前指定 `n, 这样可以同时支持对 Windows 和 Unix 文件的解析.
-		{
-			word_array := StrSplit(A_LoopField, ":",,2)
-			varName := word_array[1]
-			varValue := word_array[2]
-			try SetEnv, %varName%, %varValue%
-		}
-	}catch e {
-		最新版本 := "v0.0.0"
-	}
-	Gosub, Label_Change_TrayTip ; 更新托盘提示
-	If (AutoCheckOnceFlag=1){
-		AutoCheckOnceFlag := 0
-		If (AutoCheckUpdate!=0)
-			Gosub, Label_AutoCheckUpdate
-	}
-Return
-
-Label_AutoCheckUpdate: ; 自动检测更新提示
-	Gosub, Label_UpdateCheckDateTimeInterval
-	If (CheckDateTimeInterval!="" && CheckDateTimeInterval<AutoCheckUpdate)
-		Return
-	If (AutoCheckOnceFlag=1)
-		Gosub, Label_GetLatestAppInfo
-	If (最新版本="v0.0.0"){
-   		Return
-	}Else{
-		NewAppVersion := GetVersionComp(最新版本)
-		OldAppVersion := GetVersionComp(APPVersion)
-		If (NewAppVersion>OldAppVersion){
-			Gosub, Label_Update_LatestCheckDateTime
-			MsgBox, 52, %APPName%检查更新, 有新的版本可以更新，是否更新？`n`n最新版本：%最新版本%`n`n当前版本：v%APPVersion%
-			IfMsgBox Yes
-				Gosub, Label_Update_App
-		}
-	}
-Return
-
-Label_UpdateCheckDateTimeInterval: ; 更新检查更新间隔
+Label_UpdateCheckDateTimeInterval:
 	CheckDateTimeInterval := A_Now
-	EnvSub, CheckDateTimeInterval, Format("{:014}", RegExReplace(LatestCheckDateTime, "(-|\s|:)")), days
+	EnvSub, CheckDateTimeInterval, % RegExReplace(LatestCheckDateTime,"[^0-9]"), Days
 Return
 
-Label_Update_LatestCheckDateTime: ; 更新最后检查更新日期
-	FormatTime, LatestCheckDateTime , A_Now, yyyy-MM-dd HH:mm:ss
-	SetTimer, Label_AutoReload_MTime, off
-	IniWrite, %LatestCheckDateTime%, %INI%, 信息变量, 最近检查更新日期
-	Gosub, Label_Init_ResetINI
-Return
-
-Label_Update_App: ; 更新App
-	If (更新地址!=""){
-		DownloadFile(更新地址,"KBLAutoSwitch.ahk",KBLTempFilePath,ahk文件大小)
-	}Else{
-		MsgBox,16,,下载失败，请检查网络！
-	}
-Return
-
-Label_ClearMEM: ; 清理内存
-    pid:=() ? DllCall("GetCurrentProcessId") : pid
-    h:=DllCall("OpenProcess", "UInt", 0x001F0FFF, "Int", 0, "Int", pid)
-    DllCall("SetProcessWorkingSetSize", "UInt", h, "Int", -1, "Int", -1)
-    DllCall("CloseHandle", "Int", h)
-Return
-
-;-----------------------------------【配置文件检测功能】-----------------------------------------------
-Label_AutoReload_MTime: ; 定时重新加载脚本
-	RegRead, mtime_ini_path_reg, HKEY_CURRENT_USER, Software\KBLAutoSwitch, %INI%
-	FileGetTime, mtime_ini_path, %INI%, M  ; 获取修改时间.
-	RegRead, SystemUsesLightTheme_new, HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize, SystemUsesLightTheme
-	if (mtime_ini_path_reg != mtime_ini_path || SystemUsesLightTheme_new != SystemUsesLightTheme){
-		gosub, Menu_Reload
-	}
-	SystemUsesLightTheme := SystemUsesLightTheme_new
-Return
-
-Label_Init_ResetINI: ; 配置文件更改后自动重新加载配置文件
-	FileGetTime, mtime_ini_path, %INI%, M  ; 获取修改时间.
-	RegWrite, REG_SZ, HKEY_CURRENT_USER, SOFTWARE\KBLAutoSwitch, %INI%, %mtime_ini_path%
-	if (Auto_Reload_MTime>0)
-		SetTimer, Label_AutoReload_MTime, %Auto_Reload_MTime%
-Return
-
-;-----------------------------------【输入法自动切换功能】-----------------------------------------------
-shellMessage(wParam, lParam) { ; 接受系统窗口回调消息切换输入法, 第一次是实时，第二次是保障
-	If ( wParam=1 || wParam=32772 || wParam=5 || wParam=4) {
-		shellMessageFlag := 1
-		SetTimer, Label_SetTimer_ResetshellMessageFlag,-500
-		Gosub, Label_Shell_KBLSwitch
-		If !WinActive("ahk_group NoTwiceSwitchAppList_ahk_group")
-			SetTimer, Label_Shell_KBLSwitch, -100
-	}Else If (wParam=56){
-		NextChangeFlag := 1
-		lastKBLCode56 := getIMEKBL(gl_Active_IMEwin_id)
-		LastKBLState56 := (lastKBLCode56!=EN_Code?(getIMECode(gl_Active_IMEwin_id)!=0?0:1):2)
-	}Else If (NextChangeFlag=1 && wParam=2){
-		NextChangeFlag := 0
-		KBLCode56 := getIMEKBL(gl_Active_IMEwin_id)
-		If (KBLCode56=CN_Code && KBLCode56=lastKBLCode56 && LastKBLState56!=2){
-			shellMessageFlag := 1
-			SetTimer, Label_SetTimer_ResetshellMessageFlag,-500
-			Gosub, Label_KBLSwitch_LastKBLState56
-			If !WinActive("ahk_group NoTwiceSwitchAppList_ahk_group")
-				SetTimer, Label_KBLSwitch_LastKBLState56, -100
-		}
-		Else If (KBLCode56=CN_Code && KBLCode56!=lastKBLCode56){
-			shellMessageFlag := 1
-			SetTimer, Label_SetTimer_ResetshellMessageFlag,-500
-			Gosub, Label_KBLSwitch_LastKBLState561
-			If !WinActive("ahk_group NoTwiceSwitchAppList_ahk_group")
-				SetTimer, Label_KBLSwitch_LastKBLState561, -100
-		}
-		lastKBLCode56 := KBLCode56
-	}
-}
-
-Label_KBLSwitch_LastKBLState561: ; 英文输入法切换到中文输入法时
-	If WinActive("ahk_group cn_ahk_group"){ ;切换中文输入法
-		setKBLlLayout(0,1)
-	}Else If WinActive("ahk_group cnen_ahk_group"){ ;切换英文(中文)输入法
-		setKBLlLayout(1,1)
-	}Else If WinActive("ahk_group cn_ahk_group_custom"){ ;窗口组切换中文输入法
-		setKBLlLayout(0,1)
-	}Else If WinActive("ahk_group cnen_ahk_group_custom"){ ;窗口组切换英文(中文)输入法
-		setKBLlLayout(1,1)
-	}
-Return
-
-Label_KBLSwitch_LastKBLState56: ; 中文输入法切换到中文输入法时
-	setKBLlLayout(LastKBLState56,1)
-Return
-
-Label_SetTimer_ResetshellMessageFlag: ; 定时重置未在接收切换消息
-	shellMessageFlag := 0
-Return
-
-Label_Shell_KBLSwitch: ; 根据激活窗口切换输入法
-	Critical On
-	If (SetTimer_Reset_KBL_Time>0 && WinActive("ahk_group SetTimer_Reset_KBL_WinGroup")) ; 无操作定时重置输入法
-		SetTimer, Label_SetTimer_ResetKBL, % SetTimer_Reset_KBL_Time*1000/60
-	Else If (SetTimer_Reset_KBL_Time>0)
-		SetTimer, Label_SetTimer_ResetKBL, Delete
-	If WinActive("ahk_group unswitch_ahk_group") ;不进行切换的屏蔽程序
+; ShellHook 只提供事件；切换和读回统一由一个队列执行。
+shellMessage(Event, Window) {
+	global ImeShellBefore, ImeShellRestore, ImeFocusSeen, ImeLastConfirmed, ImeQueue
+	If (A_IsSuspended)
 		Return
-	If WinActive("ahk_group DisableSwitchAppList_ahk_group"){ ;不进行切换的屏蔽程序
-		showSwitch()
-	}Else If WinActive("ahk_group unswitch_ahk_group_before"){ ;没必要切换的窗口前，保证切换显示逻辑的正确
-		setKBLlLayout(LastKBLState)
-	}Else If WinActive("ahk_group cn_ahk_group"){ ;切换中文输入法
-		setKBLlLayout(0,1)
-	}Else If WinActive("ahk_group cnen_ahk_group"){ ;切换英文(中文)输入法
-		setKBLlLayout(1,1)
-	}Else If WinActive("ahk_group en_ahk_group"){ ;切换英文输入法
-		setKBLlLayout(2,1)
-	}Else If WinActive("ahk_group cn_ahk_group_custom"){ ;窗口组切换中文输入法
-		setKBLlLayout(0,1)
-	}Else If WinActive("ahk_group cnen_ahk_group_custom"){ ;窗口组切换英文(中文)输入法
-		setKBLlLayout(1,1)
-	}Else If WinActive("ahk_group en_ahk_group_custom"){ ;窗口组切换英文输入法
-		setKBLlLayout(2,1)
-	}Else If WinActive("ahk_group unswitch_ahk_group_after"){ ;没必要切换的窗口后，保证切换显示逻辑的正确
-		setKBLlLayout(LastKBLState)
-	}Else {
-		setKBLlLayout(Real_Default_Keyboard-1,1)
+	If (Event=1 || Event=4 || Event=5 || Event=32772) {
+		SetTimer, Label_ImeShellPoll, -1
+		Return
 	}
-	Critical Off
-Return
-
-Label_SetTimer_ResetKBL: ; 定时重置输入法状态
-	If (A_TimeIdle>SetTimer_Reset_KBL_Time*1000){
-		SendInput, {F22 up}
-		gosub, Reset_KBL
+	If (Event!=56 && Event!=2)
+		Return
+	Critical, 20
+	Now := ImeNow()
+	If (Event=56) {
+		ImeShellBefore := 0
+		Target := ImeFocusSeen, Last := ImeLastConfirmed
+		If (IsObject(Last) && Now-Last.At<=750 && IsSameImeTarget(Target,Last.Target)
+			&& IsImeTargetCurrent(Target) && !ImeQueue.Length())
+			ImeShellBefore := {Target:Target, Observed:Last.Observed, Until:Now+1100}
+	} Else {
+		Before := ImeShellBefore, ImeShellBefore := 0
+		If (IsObject(Before) && Before.Until>=Now && IsImeTargetCurrent(Before.Target))
+			ImeShellRestore := {Before:Before, Due:Now+45, Until:Now+700}
 	}
-Return
+}
 
-
-;-----------------------------------【输入法切换功能】-----------------------------------------------
-setKBLlLayout(KBL:=0,Source:=0) { ; 设置输入法键盘布局
-	AutoSwitchFrequency += Source
-	gl_Active_IMEwin_id := getIMEwinid()
-	CapsLockState := LastCapsState
-	If !WinActive("ahk_group Inner_AHKGroup_NoCapsLock") { ; 设置大小写
-		Switch Reset_CapsLock_State
-		{
-			Case 1: SetCapsLockState, Off
-			Case 2: SetCapsLockState, On
+PollInputLanguage(Force:=0) {
+	Critical, 20
+	global KblReady, ImeFocusSeen, ImeActiveTop, ImeQueue, ImeIdleAfter, ImeActivationPending, ImeLastIntentAt
+	global ImeShellBefore, ImeShellRestore, ImeLastConfirmed, ImeTransient, SetTimer_Reset_KBL_Time
+	If (!KblReady || A_IsSuspended)
+		Return
+	Target := CaptureImeTarget()
+	If (!IsObject(Target) || IsTransientImeWindow(Target)) {
+		ImeQueue := [], ImeShellBefore := 0, ImeShellRestore := 0, ImeFocusSeen := 0
+		If (!ImeTransient) {
+			ImeTransient := 1
+			showSwitch(-1)
 		}
-		If (Reset_CapsLock_State>0)
-			CapsLockState := Reset_CapsLock_State-1
+		Return
 	}
-	LastKBLCode := getIMEKBL(gl_Active_IMEwin_id)
-	If (KBL=0){ ; 切换中文输入法
-		If (LastKBLCode=CN_Code){
-			setIME(1,gl_Active_IMEwin_id)
-		}Else{
-			SendMessage, 0x50, , %CN_Code%, , ahk_id %gl_Active_IMEwin_id%,,,,1000
-			Sleep,50
-			setIME(1,gl_Active_IMEwin_id)
+	ImeTransient := 0
+	Now := ImeNow(), Preferred := Target
+	If (Target.Top!=ImeActiveTop) {
+		ImeActiveTop := Target.Top, ImeActivationPending := 1, ImeIdleAfter := 0, ImeLastIntentAt := Now
+	}
+	If (!IsSameImeContext(ImeFocusSeen,Target)) {
+		ImeQueue := [], ImeShellBefore := 0, ImeShellRestore := 0, ImeLastConfirmed := 0
+		Gosub, Label_Hide_All
+	} Else If (ImeFocusSeen.Hwnd!=Target.Hwnd && Target.Alt=ImeFocusSeen.Hwnd) {
+		; 本焦点已选过回退目标。切换不进行中途换目标。
+		Target := ImeFocusSeen
+	}
+	Observed := ReadImeState(Target)
+	If (!ImeQueue.Length() && Observed.Mode<0 && Target.Hwnd=Preferred.Hwnd && Preferred.Alt) {
+		Alt := MakeImeTarget(Preferred, Preferred.Alt, 0)
+		If (IsObject(Alt)) {
+			AltState := ReadImeState(Alt)
+			If (AltState.Mode>=0)
+				Target := Alt, Observed := AltState
 		}
-	}Else If (KBL=1){ ; 切换英文(中文)输入法
-		If (LastKBLCode=CN_Code){
-			setIME(0,gl_Active_IMEwin_id)
-		}Else{
-			SendMessage, 0x50, , %CN_Code%, , ahk_id %gl_Active_IMEwin_id%,,,,1000
-			Sleep,50
-			setIME(0,gl_Active_IMEwin_id)
+	}
+	If !IsImeTargetCurrent(Target)
+		Return
+	ImeFocusSeen := Target
+	If (Observed.Mode>=0 && Target.Ready)
+		ImeLastConfirmed := {Target:Target, Observed:Observed, At:Now}
+	If (ImeActivationPending && Target.Ready && Auto_Switch=1) {
+		ImeActivationPending := 0
+		QueueImeRequest(Target, RuleForImeWindow(Target), 1, 0, 1)
+	}
+	If (Auto_Switch=1 && !ImeQueue.Length()) {
+		If (IsObject(ImeShellRestore)) {
+			Restore := ImeShellRestore
+			If (Now>Restore.Until || !IsSameImeTarget(Target,Restore.Before.Target))
+				ImeShellRestore := 0
+			Else If (Now>=Restore.Due && Observed.Lang=CN_Code && Observed.Mode>=0) {
+				ImeShellRestore := 0
+				If (Restore.Before.Observed.Lang=CN_Code)
+					Mode := Restore.Before.Observed.Mode
+				Else
+					Mode := RuleForImeWindow(Target, 1)
+				If (!IsImeWindowIn(Target,"DisableSwitchAppList_ahk_group") && (Mode=0 || Mode=1) && Observed.Mode!=Mode)
+					QueueImeRequest(Target, Mode, 1)
+			}
 		}
-	}Else If (KBL=2){ ; 切换英文输入法
-		If (LastKBLCode!=EN_Code)
-			PostMessage, 0x50, , %EN_Code%, , ahk_id %gl_Active_IMEwin_id%
+		If (!ImeQueue.Length() && Now>=ImeIdleAfter && SetTimer_Reset_KBL_Time>0 && Observed.Mode>=0
+			&& Min(A_TimeIdlePhysical, Now-ImeLastIntentAt)>=SetTimer_Reset_KBL_Time*1000
+			&& IsImeWindowIn(Target,"SetTimer_Reset_KBL_WinGroup")) {
+			ImeIdleAfter := Now+1800
+			Mode := RuleForImeWindow(Target)
+			If (Mode>=0 && Mode!=Observed.Mode)
+				QueueImeRequest(Target, Mode, 1)
+			Else If (Mode>=0)
+				ResetImeCapsLock(Target)
+		}
 	}
-	try showSwitch(KBL,CapsLockState,1)
-	SetTimer, Label_Change_TrayTip, -1000
+	ProcessImeObservation(Target, Observed, Force)
 }
 
-setIME(setSts, win_id:="") { ; 设置输入法状态-获取状态-末位设置
-	SendMessage 0x283, 0x001, 0, , ahk_id %win_id%,,,,1000
-	CONVERSIONMODE := 2046&ErrorLevel, CONVERSIONMODE += setSts
-    SendMessage 0x283, 0x002, CONVERSIONMODE, , ahk_id %win_id%,,,,1000
-    SendMessage 0x283, 0x006, setSts, , ahk_id %win_id%,,,,1000
-    Return ErrorLevel
+IsImeWindowIn(Target, GroupName) {
+	Return WinExist("ahk_id " Target.Top " ahk_group " GroupName)=Target.Top
 }
 
-getIMEwinid() { ; 获取激活窗口IME线程id
-	If WinActive("ahk_class ConsoleWindowClass"){
-		WinGet, win_id, , ahk_exe conhost.exe
-	}Else If WinActive("ahk_group focus_control_ahk_group"){
-		ControlGetFocus, CClassNN, A
-		If (CClassNN = "")
-			WinGet, win_id, , A
-		Else
-			ControlGet, win_id, Hwnd, , %CClassNN%
-	}Else
-		WinGet, win_id, , A
-	IMEwin_id := DllCall(ImmGetDefaultIMEWnd, Uint, win_id, Uint)
-	Return IMEwin_id
+IsTransientImeWindow(Target) {
+	If (Target.Pid=KblPid() || Target.Class="" || RegExMatch(Target.Class,"i)^(ForegroundStaging|MultitaskingViewFrame|TaskListThumbnailWnd|Shell_(Secondary)?TrayWnd|NotifyIconOverflowWindow|tooltips_class32|XamlExplorerHostIslandWindow|MSCTFIME UI|#32768|So(WB|PY)_Comp)$"))
+		Return 1
+	Return IsImeWindowIn(Target,"unswitch_ahk_group_after") && !IsImeWindowIn(Target,"DisableSwitchAppList_ahk_group")
+		&& RuleForImeWindow(Target)<0
 }
 
-getIMEKBL(win_id:="") { ; 获取激活窗口键盘布局
-	thread_id := DllCall("GetWindowThreadProcessId", "UInt", win_id, "UInt", 0)
-	IME_State := DllCall("GetKeyboardLayout", "UInt", thread_id)
-	Switch IME_State
-	{
-		Case 134481924:Return 2052
-		Case 67699721:Return 1033
-		Default:Return IME_State
+RuleForImeWindow(Target, ExplicitOnly:=0) {
+	If IsImeWindowIn(Target,"DisableSwitchAppList_ahk_group")
+		Return -1
+	For _, Suffix in ["_ahk_group", "_ahk_group_custom"] {
+		For Mode, Group in ["cn", "cnen", "en"] {
+			If IsImeWindowIn(Target,Group Suffix)
+				Return Mode=3 && !KBLEnglish_Exist ? 1 : Mode-1
+		}
 	}
+	Return ExplicitOnly || IsImeWindowIn(Target,"unswitch_ahk_group_after") ? -1 : Real_Default_Keyboard-1
 }
 
-getIMECode(win_id:="") { ; 获取激活窗口键盘布局中英文状态
-	SendMessage 0x283, 0x005, 0, , ahk_id %win_id%,,,,1000
-	IME_Input_State := ErrorLevel
-	If (IME_Input_State=1){		
-		SendMessage 0x283, 0x001, 0, , ahk_id %win_id%,,,,1000
-		IME_Input_State := 1&ErrorLevel
+CaptureImeTarget() {
+	Top := DllCall("GetForegroundWindow", "Ptr")
+	TopThread := DllCall("GetWindowThreadProcessId", "Ptr", Top, "UInt*", Pid, "UInt")
+	If (!Top || !TopThread)
+		Return
+	Size := 8+A_PtrSize*6+16
+	VarSetCapacity(Info, Size, 0), NumPut(Size, Info, 0, "UInt")
+	Focus := DllCall("GetGUIThreadInfo", "UInt", TopThread, "Ptr", &Info) ? NumGet(Info, 8+A_PtrSize, "Ptr") : 0
+	If (!Focus || (Focus!=Top && !DllCall("IsChild", "Ptr", Top, "Ptr", Focus)))
+		Focus := Top
+	WinGetClass, Class, ahk_id %Top%
+	Web := 0, Console := 0, Ready := 1
+	If (Class="Tauri Window" || Class="ConsoleWindowClass") {
+		WinGet, Exe, ProcessName, ahk_id %Top%
+		Web := Exe="CIWORK-desk.exe", Console := Class="ConsoleWindowClass"
 	}
-	Return IME_Input_State
+	If (Web) {
+		WinGetClass, FocusClass, ahk_id %Focus%
+		Ready := Focus!=Top && RegExMatch(FocusClass,"i)^(Chrome_(WidgetWin_\d+|RenderWidgetHostHWND)|WebView2)$") && DllCall("IsWindowVisible", "Ptr", Focus)
+	}
+	Context := {Top:Top, Focus:Focus, TopThread:TopThread, Pid:Pid, Class:Class, Web:Web, Ready:Ready}
+	Preferred := Top, Alt := 0
+	If (Web || (!Console && IsImeWindowIn(Context,"focus_control_ahk_group")))
+		Preferred := Focus, Alt := !Web && Focus!=Top ? Top : 0
+	Else If (!Console && Focus!=Top)
+		Alt := Focus
+	; 传统控制台只接受已验证的前台控制台宿主，不搜索任意 conhost 窗口。
+	If (Console && Exe!="conhost.exe" && Exe!="OpenConsole.exe")
+		Return
+	If (DllCall("GetForegroundWindow", "Ptr")!=Top)
+		Return
+	Return MakeImeTarget(Context, Preferred, Alt)
 }
 
-;-----------------------------------【状态提示功能】-----------------------------------------------
-showSwitch(KBLState:="",CapsLockState:="",ForceShowSwitch:=0) { ; 显示中英文状态（托盘图标、鼠标光标、Gui、TT）
-	If (KBLState=""){
-		gl_Active_IMEwin_id := getIMEwinid()
-		LastKBLCode := getIMEKBL(gl_Active_IMEwin_id)
-		KBLState := (LastKBLCode!=EN_Code?(getIMECode(gl_Active_IMEwin_id)!=0?0:1):2)
+MakeImeTarget(Context, Hwnd, Alt) {
+	Thread := DllCall("GetWindowThreadProcessId", "Ptr", Hwnd, "Ptr", 0, "UInt")
+	If (!Thread)
+		Return
+	Result := Context.Clone(), Result.Hwnd := Hwnd, Result.Thread := Thread, Result.Alt := Alt
+	Return Result
+}
+
+IsSameImeContext(Left, Right) {
+	Return IsObject(Left) && IsObject(Right) && Left.Top=Right.Top && Left.TopThread=Right.TopThread
+		&& Left.Pid=Right.Pid && Left.Focus=Right.Focus && Left.Web=Right.Web && Left.Ready=Right.Ready
+}
+
+IsSameImeTarget(Left, Right) {
+	Return IsSameImeContext(Left,Right) && Left.Hwnd=Right.Hwnd && Left.Thread=Right.Thread
+}
+
+IsImeTargetCurrent(Target) {
+	Return IsSameImeContext(Target,CaptureImeTarget())
+		&& Target.Thread=DllCall("GetWindowThreadProcessId", "Ptr", Target.Hwnd, "Ptr", 0, "UInt")
+}
+
+ReadImeState(Target) {
+	If !IsObject(Target)
+		Return {Mode:-1, Lang:0, HKL:0, Ime:0, Open:-1, Conv:-1}
+	HKL := DllCall("GetKeyboardLayout", "UInt", Target.Thread, "Ptr")
+	Lang := HKL & 0xFFFF, Open := -1, Conv := -1, Ime := 0
+	If (Lang=CN_Code && Target.Ready) {
+		Ime := DllCall("imm32\ImmGetDefaultIMEWnd", "Ptr", Target.Hwnd, "Ptr")
+		Open := ImeControl(Ime, 0x5)
+		If (Open=1)
+			Conv := ImeControl(Ime, 0x1)
 	}
-	WinGetClass, class, A
-	If (class="" || class="ForegroundStaging") ; alt+tab出现的ahk_class
-		KBLState := LastKBLState
+	Return {Mode:Target.Ready ? ClassifyImeState(Lang, Open, Conv) : -1, Lang:Lang, HKL:HKL, Ime:Ime, Open:Open, Conv:Conv}
+}
+
+ClassifyImeState(Lang, Open, Conv) {
+	If (Lang=EN_Code)
+		Return 2
+	If (Lang!=CN_Code)
+		Return -1
+	If (Open=0)
+		Return 1
+	Return Open=1 && Conv>=0 ? ((Conv & 1) ? 0 : 1) : -1
+}
+
+ImeControl(Ime, Cmd, Param:=0) {
+	Result := 0
+
+	Return Ime && DllCall("SendMessageTimeoutW", "Ptr", Ime, "UInt", 0x283, "Ptr", Cmd, "Ptr", Param
+		, "UInt", 0x22, "UInt", 38, "UPtrP", Result, "Ptr") ? Result : -1
+}
+
+GetLoadedImeLayout(Lang) {
+	Count := DllCall("GetKeyboardLayoutList", "Int", 0, "Ptr", 0, "Int")
+	If (Count<=0)
+		Return 0
+	VarSetCapacity(Layouts, Count*A_PtrSize, 0)
+	Count := DllCall("GetKeyboardLayoutList", "Int", Count, "Ptr", &Layouts, "Int")
+	Standard := (Lang << 16) | Lang, First := 0
+	Loop, %Count% {
+		HKL := NumGet(Layouts, (A_Index-1)*A_PtrSize, "Ptr")
+		If (HKL=Standard)
+			Return HKL
+		If (!First && (HKL & 0xFFFF)=Lang)
+			First := HKL
+	}
+	Return First
+}
+
+ImeNow() {
+	Return DllCall("GetTickCount64", "Int64")
+}
+
+ResolveImeAction(Action, Mode, HasEnglish) {
+	If (Action>=0 && Action<=2)
+		Return Action=2 && !HasEnglish ? 1 : Action
+	If (Mode<0)
+		Return -1
+	Return Mode=0 ? (Action=4 && HasEnglish ? 2 : 1) : 0
+}
+
+QueueImeRequest(Target, Action, Automatic:=0, ResetOnly:=0, Activation:=0) {
+	global ImeQueue
+	If (Action<0 || !Target.Ready || ImeQueue.Length()>=6)
+		Return
+	ImeQueue.Push({Target:Target, Action:Action, Wanted:-1, Auto:Automatic, ResetOnly:ResetOnly, Activation:Activation
+		, Created:ImeNow(), Deadline:0, Due:0, Wrote:0, NoRetry:0, LayoutAttempts:0
+		, OpenAttempts:0, ConvAttempts:0, WebAttempts:0, HandledComposition:0})
+}
+
+setKBLlLayout(Action:=0, Source:=0) {
+	Critical, 20
+	global KblReady, ImeActiveTop, ImeFocusSeen, ImeQueue, ImeActivationPending, ImeLastIntentAt, ImeShellBefore, ImeShellRestore
+	Target := CaptureImeTarget()
+	If (!KblReady || A_IsSuspended || !IsObject(Target) || IsTransientImeWindow(Target) || !Target.Ready)
+		Return
+	If !IsSameImeContext(ImeFocusSeen,Target)
+		ImeQueue := []
+	Else
+		Target := ImeFocusSeen
+	ImeActiveTop := Target.Top, ImeFocusSeen := Target, ImeActivationPending := 0
+	If (!Source) {
+		ImeLastIntentAt := ImeNow(), ImeShellBefore := 0, ImeShellRestore := 0
+		If (ImeQueue.Length() && ImeQueue[1].Auto) {
+			; 已发出自动请求时等一次读回；新的手动操作不再重试旧意图。
+			If (ImeQueue[1].Wrote) {
+				ImeQueue[1].NoRetry := 1
+				ImeQueue[1].Deadline := Min(ImeQueue[1].Deadline, ImeNow()+170)
+			} Else
+				ImeQueue.RemoveAt(1)
+		}
+	}
+	QueueImeRequest(Target, Action=5 ? RuleForImeWindow(Target) : Action, Source, Action=5)
+	PollInputLanguage()
+}
+
+ProcessImeObservation(Target, Observed, Force:=0) {
+	global ImeQueue
+	If (ImeQueue.Length()) {
+		Request := ImeQueue[1]
+		If (!IsSameImeTarget(Request.Target, Target) || ImeNow()-Request.Created>5600)
+			ImeQueue.RemoveAt(1)
+		Else {
+			Status := AdvanceImeRequest(Request, Target, Observed)
+			If (Status!=0) {
+				ImeQueue.RemoveAt(1)
+				If (Status=1) {
+					If (Request.Auto && Request.Wrote) {
+						AutoSwitchFrequency++
+						SetTimer, Label_Change_TrayTip, -1000
+					}
+					ResetImeCapsLock(Target)
+					Force := Force || !Request.Auto || Request.Activation
+				} Else If (!Request.Auto && Status=-1) {
+					If !IsImeWindowIn(Target,"DisableTTShowAppList_ahk_group")
+						showToolTip("未能确认输入法切换", 1600)
+				}
+			}
+		}
+	}
+	If IsImeTargetCurrent(Target)
+		RenderImeObservation(Target, Observed, Force)
+}
+
+AdvanceImeRequest(Request, Target, Observed) {
+	Now := ImeNow()
+	If (!Request.Deadline)
+		Request.Deadline := Now+(Target.Web ? 2400 : 920)
+	If (Request.Wanted<0)
+		Request.Wanted := ResolveImeAction(Request.Action, Observed.Mode, KBLEnglish_Exist)
+	Wanted := Request.Wanted
+	If (Now<Request.Due)
+		Return 0
+	If (Now>=Request.Deadline)
+		Return Wanted>=0 && Observed.Mode=Wanted ? 1 : (Request.NoRetry ? -2 : -1)
+	If (!Request.Auto && !Request.ResetOnly && !Request.HandledComposition && Wanted>=0 && Observed.Mode=0
+		&& (Wanted!=0 || Enter_Inputing_Content_CnTo=1)) {
+		If ImeModifierIsDown()
+			Return 0
+		Request.HandledComposition := 1
+		If HandleImeComposition(Target, Observed.Ime) {
+			Request.Due := ImeNow()+65
+			Return 0
+		}
+	}
+	If (Wanted>=0 && Observed.Mode=Wanted)
+		Return 1
+	If (Wanted<0 || !Target.Ready || Request.NoRetry || !IsImeTargetCurrent(Target))
+		Return 0
+	DesiredLang := Wanted=2 ? EN_Code : CN_Code
+	Limit := IsImeWindowIn(Target,"NoTwiceSwitchAppList_ahk_group") ? 1 : 2
+	If (!Observed.Lang)
+		Return 0
+	If (Observed.Lang!=DesiredLang) {
+		If (Request.LayoutAttempts>=Limit)
+			Return 0
+		Layout := GetLoadedImeLayout(DesiredLang)
+		If (!Layout || !IsImeTargetCurrent(Target))
+			Return 0
+		Request.LayoutAttempts++, Request.Wrote := 1
+		PostImeLayout(Target.Hwnd, Layout)
+		Request.Due := ImeNow()+165
+		Return 0
+	}
+	If (Target.Web) {
+		; 此分支只匹配 CIWORK 的 WebView2；不能为未知模式或失败读回再发送一次 Ctrl+Space。
+		If (Observed.Mode<0 || Request.WebAttempts || ImeModifierIsDown() || !IsImeTargetCurrent(Target))
+			Return 0
+		Request.WebAttempts++, Request.Wrote := 1
+		SendInput, ^{Space}
+		Request.Due := ImeNow()+110
+	} Else If (Observed.Ime && Observed.Open>=0) {
+		If (Observed.Open!=(Wanted=0) && Request.OpenAttempts<Limit) {
+			Request.OpenAttempts++, Request.Wrote := 1
+			ImeControl(Observed.Ime, 0x6, Wanted=0 ? 1 : 0)
+			Request.Due := ImeNow()+65
+		} Else If (Observed.Open=1 && Observed.Conv>=0 && Request.ConvAttempts<Limit) {
+			Request.ConvAttempts++, Request.Wrote := 1
+			ImeControl(Observed.Ime, 0x2, (Observed.Conv & ~1) | (Wanted=0 ? 1 : 0))
+			Request.Due := ImeNow()+65
+		}
+	}
+	Return 0
+}
+
+PostImeLayout(Hwnd, Layout) {
+	Return DllCall("PostMessageW", "Ptr", Hwnd, "UInt", 0x50, "Ptr", 0, "Ptr", Layout)
+}
+
+ImeModifierIsDown() {
+	For _, Key in [0x10,0x11,0x12,0x5B,0x5C]
+		If (DllCall("GetAsyncKeyState", "Int", Key, "Short") & 0x8000)
+			Return 1
+	Return 0
+}
+
+ResetImeCapsLock(Target) {
+	If (!Reset_CapsLock_State || IsImeWindowIn(Target,"Inner_AHKGroup_NoCapsLock") || !IsImeTargetCurrent(Target))
+		Return
+	If (Reset_CapsLock_State=1 && GetKeyState("CapsLock","T"))
+		SetCapsLockState, Off
+	Else If (Reset_CapsLock_State=2 && !GetKeyState("CapsLock","T"))
+		SetCapsLockState, On
+}
+
+HandleImeComposition(Target, ImeHwnd) {
+	If (!ImeHwnd || !Enter_Inputing_Content_Core || (Target.Web && Enter_Inputing_Content_Core!=1))
+		Return 0
+	Old := A_DetectHiddenWindows
+	DetectHiddenWindows, Off
+	Mode := A_TitleMatchMode
+	SetTitleMatchMode, RegEx
+	WinGet, Candidates, List, ahk_group IMEInput_ahk_group
+	SetTitleMatchMode, %Mode%
+	DetectHiddenWindows, %Old%
+	Loop, %Candidates% {
+		Candidate := Candidates%A_Index%
+		WinGetClass, Class, ahk_id %Candidate%
+		If (!DllCall("IsWindowVisible","Ptr",Candidate) || Candidate=Target.Hwnd || RegExMatch(Class,"i)^ATL:"))
+			Continue
+		Owner := Candidate, Confirmed := 0
+		Loop, 6 {
+			Owner := DllCall("GetWindow","Ptr",Owner,"UInt",4,"Ptr")
+			If (!Owner)
+				Break
+			If (Owner=Target.Hwnd || Owner=Target.Top || Owner=ImeHwnd) {
+				Confirmed := 1
+				Break
+			}
+		}
+		If (!Confirmed || ImeModifierIsDown() || !IsImeTargetCurrent(Target))
+			Continue
+		Switch Enter_Inputing_Content_Core {
+			Case 1: SendInput, {Esc}
+			Case 2: SendInput, {Enter}
+			Case 3: SendInput, {Space}
+			Default: Return 0
+		}
+		Return 1
+	}
+	Return 0
+}
+
+RememberImeTap() {
+	global ImeTapDown
+	Key := SubStr(A_ThisHotkey,2)
+	If (ImeTapDown.HasKey(Key) && ImeNow()-ImeTapDown[Key].At<350)
+		Return
+	Blocked := 0
+	For _, Other in ["LShift","RShift","LControl","RControl","LAlt","RAlt","LWin","RWin"]
+		If (Other!=Key && GetKeyState(Other,"P"))
+			Blocked := 1
+	ImeTapDown[Key] := {Target:CaptureImeTarget(), Blocked:Blocked, At:ImeNow()}
+}
+
+IsImeTapHotkey() {
+	global ImeTapDown
+	If (TarHotFunFlag || !RegExMatch(A_ThisHotkey,"i)^~([LR](?:Shift|Control|Alt)) Up$", Match))
+		Return 1
+	Key := Match1, Start := ImeTapDown.Delete(Key)
+	If (!IsObject(Start) || Start.Blocked || A_PriorKey!=Key || !IsImeTargetCurrent(Start.Target))
+		Return 0
+	For _, Other in ["LShift","RShift","LControl","RControl","LAlt","RAlt","LWin","RWin"]
+		If (Other!=Key && GetKeyState(Other,"P"))
+			Return 0
+	Return 1
+}
+
+RenderImeObservation(Target, Observed, Force:=0) {
+	global ImeLastDisplay
+	Now := ImeNow(), Mode := Observed.Mode
+	If (Mode>=0)
+		ImeLastDisplay := {Target:Target, At:Now, Lang:Observed.Lang}
+	Else If (IsObject(ImeLastDisplay) && Observed.Lang=ImeLastDisplay.Lang && IsSameImeTarget(Target,ImeLastDisplay.Target)
+		&& Now-ImeLastDisplay.At<(Target.Web ? 1400 : 720))
+		Return
+	If (Mode<0)
+		ImeLastDisplay := 0
+	showSwitch(Mode,,Force)
+}
+
+showSwitch(KBLState:="", CapsLockState:="", Force:=0) {
+	global LastAutomaticTip
+	If (KBLState="") {
+		PollInputLanguage(Force)
+		Return
+	}
 	If (CapsLockState="")
-		CapsLockState := DllCall("GetKeyState", UInt, 20) & 1
-	If (Cur_Size)
-		MonitorNum := 1
-	Else{
-		CoordMode, Mouse , Screen
-		MouseGetPos, OutputVarX, OutputVarY
-		MonitorNum := getMonitorNum(OutputVarX,OutputVarY)
-	}
-	Display_KBL_Flag := Object()
-	If (ForceShowSwitch=0 && LastKBLState=KBLState && LastCapsState=CapsLockState && LastMonitorNum=MonitorNum)
+		CapsLockState := GetKeyState("CapsLock","T") ? 1 : 0
+	MouseGetPos, X, Y
+	MonitorNum := Cur_Size ? 1 : getMonitorNum(X,Y)
+	Changed := LastKBLState!=KBLState || LastCapsState!=CapsLockState
+	MonitorChanged := LastMonitorNum!=MonitorNum
+	If (!Force && !Changed && !MonitorChanged)
 		Return
-	If (ForceShowSwitch!=0 || LastKBLState!=KBLState || LastCapsState!=CapsLockState){
-		LastKBLState:=KBLState
-		LastCapsState:=CapsLockState
-		If (Display_KBL_Flag[1]!=1){
-			Display_KBL_Flag[1]:=1
-			TT_Display_KBL(KBLState,LastCapsState)
-		}
-		If (Display_KBL_Flag[2]!=1){
-			Display_KBL_Flag[2]:=1
-			Tray_Display_KBL(KBLState,CapsLockState)
-		}
-		If (Display_KBL_Flag[3]!=1){
-			Display_KBL_Flag[3]:=1
-			Cur_Display_KBL(KBLState,CapsLockState,MonitorNum)
-		}
+	LastKBLState := KBLState, LastCapsState := CapsLockState, LastMonitorNum := MonitorNum
+	If (Changed || Force)
+		Tray_Display_KBL(KBLState, CapsLockState)
+	If (KBLState<0) {
+		KblRestoreCursors()
+		Gosub, Label_Hide_All
+		Return
 	}
-	If (ForceShowSwitch!=0 && LastMonitorNum!=MonitorNum){
-		LastMonitorNum := MonitorNum
-		static 	LastMonitorW:=0
-		If (Display_KBL_Flag[3]!=1 && LastMonitorW!=MonitorAreaObjects[MonitorNum][5]){
-			Display_KBL_Flag[3]:=1
-			LastMonitorW := MonitorAreaObjects[MonitorNum][5]
-			Cur_Display_KBL(KBLState,CapsLockState,MonitorNum)
-		}
+	If (Changed || MonitorChanged || Force)
+		Cur_Display_KBL(KBLState, CapsLockState, MonitorNum)
+	If (!WinActive("ahk_group DisableTTShowAppList_ahk_group") && TT_OnOff_Style && (Changed || Force)) {
+		LastAutomaticTip := ImeNow()
+		TT_Display_KBL(KBLState, CapsLockState)
 	}
-
 }
 
-Label_Init_ShowKBLGui: ; 创建输入法状态GUI
+; 显示和资源：只用确认后的模式刷新状态。
+Label_Init_ShowKBLGui:
 	If (TT_OnOff_Style!=0){
 		TT_Transparency := StrReplace(TT_Transparency, "，", ",")
 		TT_Transparency_Input := StrSplit(TT_Transparency, ",")[1]
@@ -926,7 +1045,7 @@ Label_Init_ShowKBLGui: ; 创建输入法状态GUI
 		TT_Font_Size := StrReplace(TT_Font_Size, "，", ",")
 		TT_Font_Size_Input := StrSplit(TT_Font_Size, ",")[1]
 		TT_Font_Size_Fix := StrSplit(TT_Font_Size, ",")[2]
-		TT_Font_Size_Fix := TT_Font_Size_Fix=""?TT_Font_Size_Input:TT_Font_Size_Fix	
+		TT_Font_Size_Fix := TT_Font_Size_Fix=""?TT_Font_Size_Input:TT_Font_Size_Fix
 		TT_Shift := StrReplace(TT_Shift, "，", ",")
 		TT_Shift_X := StrSplit(TT_Shift, ",")[1]
 		TT_Shift_Y := StrSplit(TT_Shift, ",")[2]
@@ -964,7 +1083,7 @@ Label_Init_ShowKBLGui: ; 创建输入法状态GUI
 	}
 Return
 
-TT_Display_KBL(KBLState,CapsLockState) { ; 显示输入法状态-TT方式
+TT_Display_KBL(KBLState,CapsLockState) {
 	If (TT_OnOff_Style=0 || WinExist("ahk_class #32768") || WinActive("ahk_group DisableTTShowAppList_ahk_group")){
 		Gosub, Label_Hide_All
 		Return
@@ -972,7 +1091,7 @@ TT_Display_KBL(KBLState,CapsLockState) { ; 显示输入法状态-TT方式
 	KBLMsg := CapsLockState!=0?"A":KBLState=0?Display_Cn:KBLState=1?Display_CnEn:Display_En
 	TT_Shift_flag := 0
 	If (TT_OnOff_Style=1){
-		MouseGetPos, CaretX, CaretY	
+		MouseGetPos, CaretX, CaretY
 	}Else{
 		If (TT_OnOff_Style=3){
 			Caret := getDisplayPos(TT_Pos_Coef_X,TT_Pos_Coef_Y,TT_W1,TT_H1)
@@ -999,16 +1118,16 @@ TT_Display_KBL(KBLState,CapsLockState) { ; 显示输入法状态-TT方式
 		Gosub, Label_Change_SwitchTT
 		try Gui, SwitchTT1:Show, x%CaretX% y%CaretY% NoActivate
 	}
-	SetTimer, Hide_TT, %TT_Display_Time%
+	SetTimer, Hide_TT, % -Max(10,TT_Display_Time)
 	Return
 
-	Hide_TT: ;隐藏GUI
+	Hide_TT:
 		SetTimer, Hide_TT, Off
 		Gui, SwitchTT:Hide
 		Gui, SwitchTT1:Hide
 	Return
 
-	Label_Change_SwitchTT: ; 更新SwitchTT
+	Label_Change_SwitchTT:
 		If (KBLState=0){
 			If (TT_OnOff_Style!=3){
 				Gui, SwitchTT:Color, %GuiTTBackCnColor%
@@ -1041,183 +1160,54 @@ TT_Display_KBL(KBLState,CapsLockState) { ; 显示输入法状态-TT方式
 	Return
 }
 
-Tray_Display_KBL(KBL_Flag:=0,CapsLock_Flag:=0) { ; 显示输入法状态-托盘图标方式
-	If (Tray_Display=0){
-		Menu, Tray, NoIcon
-	}Else If (Tray_Display_KBL=0){
-		Menu, Tray, Icon, %A_AhkPath%
-	}Else{
-		try{
-			If (KBL_Flag=0)
-				If (CapsLock_Flag=1)
-					Menu, Tray, Icon, HICON:*%ACNIcon%
-				Else
-					Menu, Tray, Icon, HICON:*%CNIcon%
-			Else If (KBL_Flag=1)
-				If (CapsLock_Flag=1)
-					Menu, Tray, Icon, HICON:*%AENIcon%
-				Else
-					Menu, Tray, Icon, HICON:*%CNENIcon%
-			Else If (KBL_Flag=2)
-				If (CapsLock_Flag=1)
-					Menu, Tray, Icon, HICON:*%AENIcon%
-				Else
-					Menu, Tray, Icon, HICON:*%ENIcon%
-		}		
-	}
-}
-
-Cur_Display_KBL(KBL_Flag:=0,CapsLock_Flag:=0,MonitorNum:=0) { ; 显示输入法状态-鼠标光标方式
-	If (Cur_Launch!=1)
+Tray_Display_KBL(Mode:=0, Caps:=0) {
+	If (!Tray_Display)
 		Return
-	If (KBL_Flag=0){
-		If (CapsLock_Flag = 1){
-			Cur_IBEAM := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][1], "Ptr")
-			Cur_NORMAL := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][5], "Ptr")
-		}Else{	
-			Cur_IBEAM := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][3], "Ptr")
-			Cur_NORMAL := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][7], "Ptr")
-		}
-	}Else{
-		If (CapsLock_Flag = 1){
-			Cur_IBEAM := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][2], "Ptr")
-			Cur_NORMAL := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][6], "Ptr")
-		}Else{
-			Cur_IBEAM := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][4], "Ptr")
-			Cur_NORMAL := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][8], "Ptr")
-		}
-	}
-	DllCall("SetSystemCursor", "Ptr", Cur_IBEAM, "Int", OCR_IBEAM)
-	DllCall("SetSystemCursor", "Ptr", Cur_NORMAL, "Int", OCR_NORMAL)
-	If (ScriptIniting=1){
-		Cur_APPSTARTING := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][9], "Ptr")
-		Cur_WAIT := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][10], "Ptr")
-		Cur_HAND := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][11], "Ptr")
-		Cur_CROSS := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][12], "Ptr")
-		Cur_HELP := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][13], "Ptr")
-		Cur_NO := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][14], "Ptr")
-		Cur_UP := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][15], "Ptr")
-		Cur_SIZEALL := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][16], "Ptr")
-		Cur_SIZENESW := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][17], "Ptr")
-		Cur_SIZENS := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][18], "Ptr")
-		Cur_SIZENWSE := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][19], "Ptr")
-		Cur_SIZEWE := DllCall("LoadCursorFromFile", "Str",CurPathObjs[MonitorAreaObjects[MonitorNum][5]][20], "Ptr")
-		DllCall("SetSystemCursor", "Ptr", Cur_APPSTARTING, "Int", OCR_APPSTARTING)
-		DllCall("SetSystemCursor", "Ptr", Cur_WAIT, "Int", OCR_WAIT)
-		DllCall("SetSystemCursor", "Ptr", Cur_HAND, "Int", OCR_HAND)
-		DllCall("SetSystemCursor", "Ptr", Cur_CROSS, "Int", OCR_CROSS)
-		DllCall("SetSystemCursor", "Ptr", Cur_HELP, "Int", OCR_HELP)
-		DllCall("SetSystemCursor", "Ptr", Cur_NO, "Int", OCR_NO)
-		DllCall("SetSystemCursor", "Ptr", Cur_UP, "Int", OCR_UP)		
-		DllCall("SetSystemCursor", "Ptr", Cur_SIZEALL, "Int", OCR_SIZEALL)
-		DllCall("SetSystemCursor", "Ptr", Cur_SIZENESW, "Int", OCR_SIZENESW)
-		DllCall("SetSystemCursor", "Ptr", Cur_SIZENS, "Int", OCR_SIZENS)
-		DllCall("SetSystemCursor", "Ptr", Cur_SIZENWSE, "Int", OCR_SIZENWSE)
-		DllCall("SetSystemCursor", "Ptr", Cur_SIZEWE, "Int", OCR_SIZEWE)
+	Icon := Tray_Display_KBL && Mode>=0 ? (Mode=0 ? (Caps ? ACNIcon : CNIcon) : (Caps ? AENIcon : (Mode=1 ? CNENIcon : ENIcon))) : 0
+	If (Icon)
+		Try Menu, Tray, Icon, HICON:*%Icon%
+	Else
+		Try Menu, Tray, Icon, % A_IsCompiled ? A_ScriptFullPath : A_AhkPath
+}
+
+Cur_Display_KBL(Mode:=0, Caps:=0, Monitor:=1) {
+	global KblCursorOptionsApplied
+	If (!Cur_Launch || !IsObject(CurPathObjs))
+		Return
+	Paths := CurPathObjs[MonitorAreaObjects[Monitor][5]]
+	If (!IsObject(Paths))
+		Return
+	Index := Mode=0 ? (Caps ? 1 : 3) : (Caps ? 2 : 4)
+	KblSetCursor(Paths[Index], OCR_IBEAM)
+	KblSetCursor(Paths[Index+4], OCR_NORMAL)
+	If (!KblCursorOptionsApplied) {
+		KblCursorOptionsApplied := 1
+		For I, Id in [OCR_APPSTARTING, OCR_WAIT, OCR_HAND, OCR_CROSS, OCR_HELP, OCR_NO, OCR_UP, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE]
+			KblSetCursor(Paths[I+8], Id)
 	}
 }
 
-;-----------------------------------【初始化功能】-----------------------------------------------
-Label_Init_INI: ; 初始化配置文件INI
-	FileAppend,[基本设置]`n, %INI%
-	FileAppend,开机自启=0`n, %INI%
-	FileAppend,管理员启动=1`n, %INI%
-	FileAppend,自动切换=1`n, %INI%
-	FileAppend,默认输入法=1`n, %INI%
+KblSetCursor(Path, Id) {
+	global KblCursorTouched
+	If (Path="" || !FileExist(Path))
+		Return
+	Handle := DllCall("LoadCursorFromFileW", "WStr", Path, "Ptr")
+	If (!Handle)
+		Return
+	If DllCall("SetSystemCursor", "Ptr", Handle, "UInt", Id)
+		KblCursorTouched := 1
+	Else
+		DllCall("DestroyCursor", "Ptr", Handle)
+}
 
-	FileAppend,切换提示=4`n, %INI%
-	FileAppend,切换提示时间=1500`n, %INI%
-	FileAppend,切换提示文字大小=15,30`n, %INI%
-	FileAppend,切换提示透明度=235,180`n, %INI%
-	FileAppend,切换提示偏移=0,0`n, %INI%
-	FileAppend,切换提示固定位置=50,30`n, %INI%
+KblRestoreCursors() {
+	global KblCursorTouched, KblCursorOptionsApplied
+	If (KblCursorTouched)
+		DllCall("SystemParametersInfoW", "UInt",0x57, "UInt",0, "Ptr",0, "UInt",0)
+	KblCursorTouched := 0, KblCursorOptionsApplied := 0
+}
 
-	FileAppend,托盘图标显示=1`n, %INI%
-	FileAppend,托盘图标显示输入法=1`n, %INI%
-	FileAppend,托盘图标双击=2`n, %INI%
-
-	FileAppend,鼠标指针显示输入法=1`n, %INI%
-	FileAppend,鼠标指针对应分辨率=0`n, %INI%
-
-	FileAppend,[热键屏蔽窗口列表]`n, %INI%
-	FileAppend,[切换屏蔽窗口列表]`n, %INI%
-	FileAppend,[切换提示屏蔽窗口列表]`n, %INI%
-	FileAppend,窗口切换=ahk_class MultitaskingViewFrame`n, %INI%
-	FileAppend,[二次切换屏蔽窗口列表]`n, %INI%
-	FileAppend,TC新建文件夹=ahk_class TCOMBOINPUT`n, %INI%
-	FileAppend,TC搜索=ahk_class TFindFile`n, %INI%
-	FileAppend,TC快搜=ahk_class TQUICKSEARCH`n, %INI%
-	FileAppend,[焦点控件切换窗口列表]`n, %INI%
-	FileAppend,Xshell=ahk_exe Xshell.exe`n, %INI%
-	FileAppend,Steam=ahk_exe Steam.exe`n, %INI%
-	FileAppend,有道词典=ahk_exe YoudaoDict.exe`n, %INI%
-
-	FileAppend,[热键设置]`n, %INI%
-	FileAppend,添加至中文窗口=`n, %INI%
-	FileAppend,添加至英文(中文)窗口=`n, %INI%
-	FileAppend,添加至英文输入法窗口=`n, %INI%
-	FileAppend,移除从中英文窗口=`n, %INI%
-	FileAppend,切换中文=`n, %INI%
-	FileAppend,切换英文(中文)=`n, %INI%
-	FileAppend,切换英文输入法=`n, %INI%
-	FileAppend,切换中英文(中文)=`n, %INI%
-	FileAppend,切换中英文输入法=`n, %INI%
-	FileAppend,显示当前输入法=`n, %INI%
-	FileAppend,重置当前输入法=`n, %INI%
-	FileAppend,停止自动切换=`n, %INI%
-	FileAppend,获取输入法IME代码=`n, %INI%
-
-	FileAppend,[特殊热键]`n, %INI%
-	FileAppend,左Shift=1`n, %INI%
-	FileAppend,右Shift=2`n, %INI%
-	FileAppend,左Ctrl=0`n, %INI%
-	FileAppend,右Ctrl=0`n, %INI%
-	FileAppend,左Alt=0`n, %INI%
-	FileAppend,右Alt=0`n, %INI%
-
-	FileAppend,[高级设置]`n, %INI%
-	FileAppend,内部关联=..\RunAny\RunAnyConfig.ini`n, %INI%
-	FileAppend,快捷键兼容=1`n, %INI%
-	FileAppend,左键点击输入位置显示输入法状态=1|全局窗口`n, %INI%
-	FileAppend,左键弹起后提示输入法状态生效窗口=Code.exe`n, %INI%
-	FileAppend,定时重置输入法=60|编辑器`n, %INI%
-	FileAppend,切换重置大小写=1`n, %INI%
-	FileAppend,上屏字符内容=2|1`n, %INI%
-	FileAppend,提示颜色=333434|dfe3e3|02ecfb|ff0000`n, %INI%
-	FileAppend,托盘提示内容=KBLAutoSwitch（`%权限`%）``n`%启动时间`%``n版本：`%版本`%``n最新版本：`%最新版本`%``n自动切换统计：`%自动切换次数`%`n, %INI%
-	FileAppend,自动检查更新=30`n, %INI%
-
-	FileAppend,[自定义窗口组]`n, %INI%
-	FileAppend,1=全局窗口=0=AllGlobalWin=全局窗口组`n, %INI%
-	FileAppend,2=编辑器=2=sublime_text.exe|Code.exe=编辑器窗口组`n, %INI%
-	FileAppend,3=不重置大小写组=1=RunAny_SearchBar ahk_exe RunAny.exe=切换窗口不重置大小写`n, %INI%
-	FileAppend,4=TC=2=ahk_exe TOTALCMD.exe|TotalCMD64.exe=TC`n, %INI%
-	FileAppend,[自定义操作]`n, %INI%
-	FileAppend,1=2=s-; |# =1=ahk、py注释切换中文`n, %INI%
-	FileAppend,2=2=k-~Enter|~Esc=6=回车、Esc切换英文`n, %INI%
-	FileAppend,3=4=k-~F2|~F7|~^s=1=TC切换中文`n, %INI%
-	FileAppend,4=4=k-~Enter|~Esc=6=TC回车或ESC重置输入法`n, %INI%
-
-	FileAppend,[中文窗口]`n, %INI%
-	FileAppend,win搜索栏=ahk_exe SearchApp.exe`n, %INI%
-	FileAppend,OneNote for Windows 10=uwp  OneNote for Windows 10`n, %INI%
-
-	FileAppend,[英文窗口]`n, %INI%
-	FileAppend,win桌面=ahk_class WorkerW ahk_exe explorer.exe`n, %INI%
-	FileAppend,win桌面=ahk_class Progman ahk_exe explorer.exe`n, %INI%
-	FileAppend,文件资源管理器=ahk_class CabinetWClass ahk_exe explorer.exe`n, %INI%
-	FileAppend,cmd=ahk_exe cmd.exe`n, %INI%
-	FileAppend,任务管理器=ahk_exe taskmgr.exe`n, %INI%
-
-	FileAppend,[英文输入法窗口]`n, %INI%
-	FileAppend,死亡细胞=ahk_exe deadcells.exe`n, %INI%
-	FileAppend,闹钟和时钟=uwp 闹钟和时钟`n, %INI%
-
-	FileAppend,[信息变量]`n, %INI%
-	FileAppend,最近检查更新日期=2000-01-01 00:00:00`n, %INI%
-Return
-
-Label_Create_Tray: ; 创建右键托盘菜单
+Label_Create_Tray:
 	Menu, Tray, NoStandard
 	Menu, Tray, Add, 关闭菜单, Menu_Close
 	Menu, Tray, Icon, 关闭菜单, % Ico_path["关闭菜单"], % Ico_num["关闭菜单"]
@@ -1227,13 +1217,13 @@ Label_Create_Tray: ; 创建右键托盘菜单
 	Menu, Tray, Icon, 帮助文档, % Ico_path["帮助文档"], % Ico_num["帮助文档"]
 	Menu, Tray, Add, 语言首选项, Menu_Language
 	Menu, Tray, Icon, 语言首选项, % Ico_path["语言首选项"], % Ico_num["语言首选项"]
-	Menu, Tray, Add 
+	Menu, Tray, Add
 	Menu, Tray, Add, 设置, Menu_Settings_Gui
 	Menu, Tray, Icon, 设置, % Ico_path["设置"], % Ico_num["设置"]
-	Menu, Tray, Add 
+	Menu, Tray, Add
 	Menu, Tray, Add, 关于, Menu_About
 	Menu, Tray, Icon, 关于, % Ico_path["关于"], % Ico_num["关于"]
-	Menu, Tray, Add 
+	Menu, Tray, Add
 	Menu, Tray, Add, 停止, Menu_Stop
 	Menu, Tray, Icon, 停止, % Ico_path["停止"], % Ico_num["停止"]
 	Menu, Tray, unCheck, 停止
@@ -1243,62 +1233,40 @@ Label_Create_Tray: ; 创建右键托盘菜单
 	Menu, Tray, Icon, 退出, % Ico_path["退出"], % Ico_num["退出"]
 	If (Tray_Double_Click>0){
 		Menu, Tray, Click, 2
-		Switch Tray_Double_Click 
+		Switch Tray_Double_Click
 		{
 			Case 1: Menu, Tray, Default ,语言首选项
 			Case 2: Menu, Tray, Default ,设置
 			Case 3: Menu, Tray, Default ,停止
-		}	
-	}
-Return
-
-;-----------------------------------【右键菜单功能】-----------------------------------------------
-Menu_Close: ; 关闭菜单
-	Gosub, Menu_Reload
-Return
-
-gMenu_CheckUpdate: ; 检查更新
-	AutoCheckOnceFlag := 0
-	Gosub, Label_GetLatestAppInfo
-	Gosub, Label_Update_LatestCheckDateTime
-	If (最新版本="v0.0.0"){
-		MsgBox, 49, %APPName%检查更新, 无法获取最新版本，请检查网络连接情况！`n`n可以前往github、蓝奏云手动下载更新`n`n确认前往帮助文档？
-		IfMsgBox OK
-			Gosub, gMenu_Help
-		else
-   			Return
-	}Else{
-		NewAppVersion := GetVersionComp(最新版本)
-		OldAppVersion := GetVersionComp(APPVersion)
-		If (NewAppVersion>OldAppVersion){
-			MsgBox, 52, %APPName%检查更新, 有新的版本可以更新，是否更新？`n`n最新版本：%最新版本%`n`n当前版本：v%APPVersion%
-			IfMsgBox Yes
-				Gosub, Label_Update_App
-		}Else{
-			MsgBox, 64, %APPName%检查更新, 恭喜您的版本为最新版本，无需更新！`n`n最新版本：%最新版本%`n`n当前版本：v%APPVersion%
 		}
 	}
 Return
 
-gMenu_Help: ; 打开帮助文档
-	run, %帮助文档%
+Menu_Close:
 Return
 
-Menu_Language: ; 打开语言首选项
+gMenu_CheckUpdate:
+	KblOpenUpdate()
+Return
+
+gMenu_Help:
+	Run, %KblWiki%
+Return
+
+Menu_Language:
 	If (OSVersion<=7)
 		Run,rundll32.exe shell32.dll`,Control_RunDLL input.dll
 	Else
 		Run,ms-settings:regionlanguage
 Return
 
-Menu_Settings_Gui: ; 设置页面Gui
+Menu_Settings_Gui:
 	Critical On
 	Gosub, Label_ReadCustomKBLWinGroup
 	Gosub, Label_ReadExistEXEIcos
 	Gosub, Label_ReadExistIcoStyles
 	Gosub, Label_ReadExistCurStyles
 	Gosub, Label_UpdateCheckDateTimeInterval
-	Menu, Tray, Icon, %A_AhkPath%
 	global EditSliderobj := Object()
 	Edit_Hwnd:="",Slider_Hwnd:=""
 	Gui_width_55 := 520
@@ -1312,7 +1280,7 @@ Menu_Settings_Gui: ; 设置页面Gui
 	Gui, 55:Margin, 30, 20
 	Gui, 55:Font, W400, Microsoft YaHei
 	Gui, 55:Add, Tab3, x10 y10 w%tab_width_55% h593 vConfigTab +0x8000, 基础设置1|基础设置2|热键配置|中英窗口|高级窗口|高级配置
-	
+
 	Gui, 55:Tab, 基础设置1
 	Gui, 55:Add, GroupBox, xm-10 y+10 w%group_width_55% h69, 【启动】设置
 	Gui, 55:Add, Text, xm+%left_margin% yp+30, 开机自启
@@ -1425,7 +1393,7 @@ Menu_Settings_Gui: ; 设置页面Gui
 	Gui, 55:Add, Button, w30 h20 x+5 yp vvCurrentWin_Sub_FocusControl ggCurrentWin_Sub, -
 	Gui, 55:Add, Button, w30 h20 x+5 yp vvReset_FocusControl ggReset_Value, R
 	Gui, 55:Add, Edit, xm yp+24 w%group_list_width_55% r3 vFocusControl_App_List HwndFocusControl_hwnd, %FocusControl_App_List%
-	
+
 	Gui, 55:Tab, 热键配置
 	Gui, 55:Add, GroupBox, xm-10 y+10 w%group_width_55% h110, 【窗口】添加移除快捷键
 	Gui, 55:Add, Text, xm+%left_margin% yp+22, %A_Space%添加至`n中文窗口
@@ -1452,7 +1420,6 @@ Menu_Settings_Gui: ; 设置页面Gui
 	Gui, 55:Add, Hotkey, x+5 yp+6 w%text_width% vHotkey_Toggle_CN_EN, %Hotkey_Toggle_CN_EN%
 	Gui, 55:Add, Text, xm+left_margin-12 yp+43, 重置输入法
 	Gui, 55:Add, Hotkey, x+5 yp-2 w%text_width% vHotkey_Reset_KBL, %Hotkey_Reset_KBL%
-
 
 	Gui, 55:Add, GroupBox, xm-10 y+21 w%group_width_55% h69, 【自动切换】程序快捷键
 	Gui, 55:Add, Text, xm+%left_margin% yp+22, %A_Space%%A_Space%停止`n自动切换
@@ -1549,72 +1516,12 @@ Menu_Settings_Gui: ; 设置页面Gui
 	Critical off
 Return
 
-Menu_About: ; 关于页面Gui
-	If (AutoCheckOnceFlag=1)
-		Gosub, Label_GetLatestAppInfo
-	Critical On
-	Menu, Tray, Icon, %A_AhkPath%
-	Gui, 99:Destroy
-	Gui, 99:Color, FFFFFF
-	Gui, 99:Add, ActiveX, x0 y0 w700 h600 voWB, shell explorer
-	oWB.Navigate("about:blank")
-	vHtml = 
-	(
-		<html>
-			<meta http-equiv="X-UA-Compatible" content="IE=edge">
-			<title>APPName</title>
-			<body style="font-family:Microsoft YaHei">
-				<h2 align="center">
-					【%APPName%】
-					<br>
-					自动切换中英文输入法
-					<br>
-					<img alt="Windows" style="vertical-align:middle" src="https://raster.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white"/>
-					<img alt="最新版本" style="vertical-align:middle" src="https://raster.shields.io/badge/最新版本-%最新版本%-blue.svg?logo=github"/>
-					<img alt="stars" style="vertical-align:middle" src="https://raster.shields.io/github/stars/flyinclouds/KBLAutoSwitch.svg?label=stars&logo=github"/>
-					<img alt="forks" style="vertical-align:middle" src="https://raster.shields.io/github/forks/flyinclouds/KBLAutoSwitch.svg?label=forks&logo=github"/>
-					<img alt="Autohotkey" style="vertical-align:middle" src="https://raster.shields.io/badge/autohotkey-1.1.33.10-blue.svg?&logo=autohotkey"/>
-				</h2>
-				<b>当前版本：v%APPVersion%</b><br>
-				<b>最新版本：%最新版本%</b>
-				<h4>软件特色</h4>
-				<ol>
-				  <li>根据程序窗口切换中英文输入法</li>
-				  <li>包括切换提示、托盘图标、鼠标指针三种显示输入法状态功能</li>
-				  <li>设置快捷键快速添加指定窗口</li>
-				</ol>
-				<h4>使用建议</h4>
-				<ol>
-				  <li>建议使用win10及以上系统</li>
-				  <li>【中文】使用【搜狗输入法】输入法（非广告）</li>
-				  <li>【中文】输入法取消【<kbd>Shift</kbd>】切换中英文，并在软件-热键配置-【特殊】热键中设置<kbd>Shift</kbd>切换输入法功能</li>
-				</ol>
-				<h4>特殊说明</h4>
-				<ol>
-				  <li style="color:red">如出现中英文状态识别错误情况或者需要左右<kbd>Shift</kbd>分别设置切换功能，建议将输入法中<kbd>Shift</kbd>切换关闭，在软件-热键配置-【特殊】热键中设置<kbd>Shift</kbd>切换输入法功能</li>
-				  <li>不支持非中英文输入法切换</li>
-				  <li>有任何问题可以加入【交流群】一起交流讨论，或者查看下方腾讯文档</li>
-				</ol>
-			</body>
-		</html>
-	)
-	oWB.document.write(vHtml)
-	oWB.Refresh()
-	Gui, 99:Font, s11 Bold, Microsoft YaHei
-	Gui, 99:Add, Link, xm+18 y+10, 交流群：<a href="%交流群%">%交流群信息%</a>
-	Gui, 99:Add, Link, xm+18 y+10, 帮助文档：<a href="%帮助文档%">%帮助文档%</a>
-	Gui, 99:Add, Link, xm+18 y+10, github地址：<a href="%github地址%">%github地址%</a>
-	Gui, 99:Add, Link, xm+18 y+10, 下载地址：<a href="%下载地址%">%下载地址%  提取码：%下载地址提取码%</a>
-	Gui, 99:Add, Link, xm+18 y+10, RunAny官网：<a href="https://hui-zz.gitee.io/runany/#/">https://hui-zz.gitee.io/runany/#/</a>
-	Gui, 99:Add, Link, xm+18 y+10, RunAny交流群：<a href="https://jq.qq.com/?_wv=1027&k=445Ug7u">246308937【RunAny快速启动一劳永逸】</a>
-	Gui, 99:Add, Link, xm+18 y+10, AHK中文论坛：<a href="https://www.autoahk.com/">https://www.autoahk.com/</a>
-	Gui, 99:Font
-	Critical Off
-	GuiTitleContent := A_IsAdmin=1?"（管理员）":"（非管理员）"
-	Gui, 99:Show, AutoSize Center, 关于：%APPName% v%APPVersion%%GuiTitleContent%
-return
+Menu_About:
+	KblShowAbout()
+Return
 
-Menu_Stop: ; 停止脚本
+Menu_Stop:
+	Suspend, Permit
 	If (A_IsSuspended){
 		OnMessage(shell_msg_num, "shellMessage")
 		Gosub, UnSuspendedApp
@@ -1624,177 +1531,236 @@ Menu_Stop: ; 停止脚本
 	}
 Return
 
-Menu_Reload: ; 重启脚本
-	try Reload
-	Sleep, 1000
-	Run, %A_AhkPath%%A_Space%"%A_ScriptFullPath%"
+Menu_Reload:
+	KblRestartFromTray()
+Return
+
+Menu_Exit:
 	ExitApp
 Return
 
-Menu_Exit: ; 退出脚本
-	ExitApp
-Return
-
-Label_Hide_All: ; 隐藏所有Gui和TT
+Label_Hide_All:
 	Gui, SwitchTT:Hide
 	Gui, SwitchTT1:Hide
 Return
 
-SuspendedApp: ; 挂起脚本
-	try Menu, Tray, Rename, 停止, 恢复
-	try Menu, Tray, Check, 恢复
-	try Gosub, Label_Hide_All
+SuspendedApp:
+	Try Menu, Tray, Rename, 停止, 恢复
+	Try Menu, Tray, Check, 恢复
+	KblRestoreCursors()
+	Tray_Display_KBL(-1)
+	Gosub, Label_Hide_All
+	ImeQueue := [], ImeTapDown := {}, ImeShellBefore := 0, ImeShellRestore := 0
 	Suspend, On
 Return
 
-UnSuspendedApp: ; 恢复挂起脚本
-	try Menu, Tray, Rename, 恢复, 停止
-	try Menu, Tray, UnCheck, 停止
-	gosub, Reset_KBL
+UnSuspendedApp:
+	Try Menu, Tray, Rename, 恢复, 停止
+	Try Menu, Tray, UnCheck, 停止
 	Suspend, Off
+	ImeActiveTop := 0, LastKBLState := -2
+	PollInputLanguage()
 Return
 
-;-----------------------------------【设置页面功能】-----------------------------------------------
-gSet_OK: ; 设置确认按钮功能
-	Critical On
-	Thread, NoTimers,True
-	Gui, Submit
-	FileDelete, %INI%
-	Auto_Launch := TransformStateReverse(OnOffState,Auto_Launch)
-	Launch_Admin := Launch_Admin="普通"?0:1
-	Auto_Switch := TransformStateReverse(OnOffState,Auto_Switch)
-	Default_Keyboard := TransformStateReverse(KBLSwitchState,Default_Keyboard)
+; 设置窗口仍使用 2.4.2 的配置键；保存只修改已编辑的键和名单。
+gSet_OK:
+	KblSaveSettings()
+Return
 
-	TT_OnOff_Style := TT_OnOff_Style="关闭"?0:TT_OnOff_Style="鼠标位置"?1:TT_OnOff_Style="输入+鼠标位置"?2:TT_OnOff_Style="固定位置"?3:4
-
-	Tray_Display := Tray_Display="关闭"?0:1
-	Tray_Display_KBL := TransformStateReverse(OnOffState,Tray_Display_KBL)
-	Tray_Double_Click := TransformStateReverse(TrayFuncState,Tray_Double_Click)
-
-	Cur_Launch := TransformStateReverse(OnOffState,Cur_Launch)
-	Cur_Size := Cur_Size="自动"?0:Cur_Size
-
-	Hotkey_Left_Shift := TransformStateReverse(OperationState,Hotkey_Left_Shift)
-	Hotkey_Right_Shift := TransformStateReverse(OperationState,Hotkey_Right_Shift)
-	Hotkey_Left_Ctrl := TransformStateReverse(OperationState,Hotkey_Left_Ctrl)
-	Hotkey_Right_Ctrl := TransformStateReverse(OperationState,Hotkey_Right_Ctrl)
-	Hotkey_Left_Alt := TransformStateReverse(OperationState,Hotkey_Left_Alt)
-	Hotkey_Right_Alt := TransformStateReverse(OperationState,Hotkey_Right_Alt)
-
-	IniWrite, %Auto_Launch%, %INI%, 基本设置, 开机自启
-	IniWrite, %Launch_Admin%, %INI%, 基本设置, 管理员启动
-	IniWrite, %Auto_Switch%, %INI%, 基本设置, 自动切换
-	IniWrite, %Default_Keyboard%, %INI%, 基本设置, 默认输入法
-
-	IniWrite, %TT_OnOff_Style%, %INI%, 基本设置, 切换提示
-	IniWrite, %TT_Display_Time%, %INI%, 基本设置, 切换提示时间
-	IniWrite, %TT_Font_Size%, %INI%, 基本设置, 切换提示文字大小
-	IniWrite, %TT_Transparency%, %INI%, 基本设置, 切换提示透明度
-	IniWrite, %TT_Shift%, %INI%, 基本设置, 切换提示偏移
-	IniWrite, %TT_Pos_Coef%, %INI%, 基本设置, 切换提示固定位置
-	
-	If (Tray_Display=0){
-		MsgBox, 305, 自动切换输入法 KBLAutoSwitch, 图标隐藏后将无法打开设置页面，可以通过修改配置文件【KBLAutoSwitch.ini】-【托盘图标显示=1】恢复！`n确定要隐藏图标吗？
-		IfMsgBox, OK
-			IniWrite, %Tray_Display%, %INI%, 基本设置, 托盘图标显示
-	}Else{
-		IniWrite, %Tray_Display%, %INI%, 基本设置, 托盘图标显示
+KblSaveSettings() {
+	Local Auto_Launch, Launch_Admin, Auto_Switch, Default_Keyboard, TT_OnOff_Style, TT_Display_Time, TT_Font_Size, TT_Transparency, TT_Shift, TT_Pos_Coef, Tray_Display, Tray_Double_Click, Tray_Display_KBL, Tray_Display_Style, Cur_Launch, Cur_Launch_Style, Cur_Size, Disable_HotKey_App_List, Disable_Switch_App_List, Disable_TTShow_App_List, No_TwiceSwitch_App_List, FocusControl_App_List, Hotkey_Add_To_Cn, Hotkey_Add_To_CnEn, Hotkey_Add_To_En, Hotkey_Remove_From_All, Hotkey_Display_KBL, Hotkey_Set_Chinese, Hotkey_Set_ChineseEnglish, Hotkey_Set_English, Hotkey_Toggle_CN_CNEN, Hotkey_Toggle_CN_EN, Hotkey_Reset_KBL, Hotkey_Stop_KBLAS, Hotkey_Get_KeyBoard, Hotkey_Left_Shift, Hotkey_Right_Shift, Hotkey_Left_Ctrl, Hotkey_Right_Ctrl, Hotkey_Left_Alt, Hotkey_Right_Alt, INI_CN, INI_CNEN, INI_EN
+	GuiControlGet, Auto_Launch, 55:, Auto_Launch
+	GuiControlGet, Launch_Admin, 55:, Launch_Admin
+	GuiControlGet, Auto_Switch, 55:, Auto_Switch
+	GuiControlGet, Default_Keyboard, 55:, Default_Keyboard
+	GuiControlGet, TT_OnOff_Style, 55:, TT_OnOff_Style
+	GuiControlGet, TT_Display_Time, 55:, TT_Display_Time
+	GuiControlGet, TT_Font_Size, 55:, TT_Font_Size
+	GuiControlGet, TT_Transparency, 55:, TT_Transparency
+	GuiControlGet, TT_Shift, 55:, TT_Shift
+	GuiControlGet, TT_Pos_Coef, 55:, TT_Pos_Coef
+	GuiControlGet, Tray_Display, 55:, Tray_Display
+	GuiControlGet, Tray_Double_Click, 55:, Tray_Double_Click
+	GuiControlGet, Tray_Display_KBL, 55:, Tray_Display_KBL
+	GuiControlGet, Tray_Display_Style, 55:, Tray_Display_Style
+	GuiControlGet, Cur_Launch, 55:, Cur_Launch
+	GuiControlGet, Cur_Launch_Style, 55:, Cur_Launch_Style
+	GuiControlGet, Cur_Size, 55:, Cur_Size
+	GuiControlGet, Disable_HotKey_App_List, 55:, Disable_HotKey_App_List
+	GuiControlGet, Disable_Switch_App_List, 55:, Disable_Switch_App_List
+	GuiControlGet, Disable_TTShow_App_List, 55:, Disable_TTShow_App_List
+	GuiControlGet, No_TwiceSwitch_App_List, 55:, No_TwiceSwitch_App_List
+	GuiControlGet, FocusControl_App_List, 55:, FocusControl_App_List
+	GuiControlGet, Hotkey_Add_To_Cn, 55:, Hotkey_Add_To_Cn
+	GuiControlGet, Hotkey_Add_To_CnEn, 55:, Hotkey_Add_To_CnEn
+	GuiControlGet, Hotkey_Add_To_En, 55:, Hotkey_Add_To_En
+	GuiControlGet, Hotkey_Remove_From_All, 55:, Hotkey_Remove_From_All
+	GuiControlGet, Hotkey_Display_KBL, 55:, Hotkey_Display_KBL
+	GuiControlGet, Hotkey_Set_Chinese, 55:, Hotkey_Set_Chinese
+	GuiControlGet, Hotkey_Set_ChineseEnglish, 55:, Hotkey_Set_ChineseEnglish
+	GuiControlGet, Hotkey_Set_English, 55:, Hotkey_Set_English
+	GuiControlGet, Hotkey_Toggle_CN_CNEN, 55:, Hotkey_Toggle_CN_CNEN
+	GuiControlGet, Hotkey_Toggle_CN_EN, 55:, Hotkey_Toggle_CN_EN
+	GuiControlGet, Hotkey_Reset_KBL, 55:, Hotkey_Reset_KBL
+	GuiControlGet, Hotkey_Stop_KBLAS, 55:, Hotkey_Stop_KBLAS
+	GuiControlGet, Hotkey_Get_KeyBoard, 55:, Hotkey_Get_KeyBoard
+	GuiControlGet, Hotkey_Left_Shift, 55:, Hotkey_Left_Shift
+	GuiControlGet, Hotkey_Right_Shift, 55:, Hotkey_Right_Shift
+	GuiControlGet, Hotkey_Left_Ctrl, 55:, Hotkey_Left_Ctrl
+	GuiControlGet, Hotkey_Right_Ctrl, 55:, Hotkey_Right_Ctrl
+	GuiControlGet, Hotkey_Left_Alt, 55:, Hotkey_Left_Alt
+	GuiControlGet, Hotkey_Right_Alt, 55:, Hotkey_Right_Alt
+	GuiControlGet, INI_CN, 55:, INI_CN
+	GuiControlGet, INI_CNEN, 55:, INI_CNEN
+	GuiControlGet, INI_EN, 55:, INI_EN
+	IniRead, WasVisible, %INI%, 基本设置, 托盘图标显示, 1
+	If (WasVisible=1 && Tray_Display="关闭") {
+		MsgBox, 49, KBLAutoSwitch, 隐藏后可修改 INI 中的「托盘图标显示=1」恢复。确认隐藏托盘图标吗？
+		IfMsgBox, Cancel
+			Return
 	}
-	IniWrite, %Tray_Double_Click%, %INI%, 基本设置, 托盘图标双击
-	IniWrite, %Tray_Display_KBL%, %INI%, 基本设置, 托盘图标显示输入法
-	IniWrite, %Tray_Display_Style%, %INI%, 基本设置, 托盘图标样式
-	IniWrite, %Cur_Launch%, %INI%, 基本设置, 鼠标指针显示输入法
-	IniWrite, %Cur_Launch_Style%, %INI%, 基本设置, 鼠标指针样式
-	IniWrite, %Cur_Size%, %INI%, 基本设置, 鼠标指针对应分辨率
+	Critical, 30
+	Stage := 0
+	Try {
+		Stage := KblBeginIni()
+		Auto_Launch := TransformStateReverse(OnOffState,Auto_Launch)
+		Launch_Admin := Launch_Admin="普通"?0:1
+		Auto_Switch := TransformStateReverse(OnOffState,Auto_Switch)
+		Default_Keyboard := TransformStateReverse(KBLSwitchState,Default_Keyboard)
 
-	IniWrite, % Trim(Disable_HotKey_App_List, " `t`n"), %INI%, 热键屏蔽窗口列表
-	IniWrite, % Trim(Disable_Switch_App_List, " `t`n"), %INI%, 切换屏蔽窗口列表
-	IniWrite, % Trim(Disable_TTShow_App_List, " `t`n"), %INI%, 切换提示屏蔽窗口列表
-	IniWrite, % Trim(No_TwiceSwitch_App_List, " `t`n"), %INI%, 二次切换屏蔽窗口列表
-	IniWrite, % Trim(FocusControl_App_List, " `t`n"), %INI%, 焦点控件切换窗口列表
+		TT_OnOff_Style := TT_OnOff_Style="关闭"?0:TT_OnOff_Style="鼠标位置"?1:TT_OnOff_Style="输入+鼠标位置"?2:TT_OnOff_Style="固定位置"?3:4
 
-	IniWrite, %Hotkey_Add_To_Cn%, %INI%, 热键设置, 添加至中文窗口
-	IniWrite, %Hotkey_Add_To_CnEn%, %INI%, 热键设置, 添加至英文(中文)窗口
-	IniWrite, %Hotkey_Add_To_En%, %INI%, 热键设置, 添加至英文输入法窗口
-	IniWrite, %Hotkey_Remove_From_All%, %INI%, 热键设置, 移除从中英文窗口
+		Tray_Display := Tray_Display="关闭"?0:1
+		Tray_Display_KBL := TransformStateReverse(OnOffState,Tray_Display_KBL)
+		Tray_Double_Click := TransformStateReverse(TrayFuncState,Tray_Double_Click)
 
-	IniWrite, %Hotkey_Set_Chinese%, %INI%, 热键设置, 切换中文
-	IniWrite, %Hotkey_Set_ChineseEnglish%, %INI%, 热键设置, 切换英文(中文)
-	IniWrite, %Hotkey_Set_English%, %INI%, 热键设置, 切换英文输入法
-	IniWrite, %Hotkey_Toggle_CN_CNEN%, %INI%, 热键设置, 切换中英文(中文)
-	IniWrite, %Hotkey_Toggle_CN_EN%, %INI%, 热键设置, 切换中英文输入法
-	IniWrite, %Hotkey_Display_KBL%, %INI%, 热键设置, 显示当前输入法
-	IniWrite, %Hotkey_Reset_KBL%, %INI%, 热键设置, 重置当前输入法
+		Cur_Launch := TransformStateReverse(OnOffState,Cur_Launch)
+		Cur_Size := Cur_Size="自动"?0:Cur_Size
 
-	IniWrite, %Hotkey_Stop_KBLAS%, %INI%, 热键设置, 停止自动切换
-	IniWrite, %Hotkey_Get_KeyBoard%, %INI%, 热键设置, 获取输入法IME代码
+		Hotkey_Left_Shift := TransformStateReverse(OperationState,Hotkey_Left_Shift)
+		Hotkey_Right_Shift := TransformStateReverse(OperationState,Hotkey_Right_Shift)
+		Hotkey_Left_Ctrl := TransformStateReverse(OperationState,Hotkey_Left_Ctrl)
+		Hotkey_Right_Ctrl := TransformStateReverse(OperationState,Hotkey_Right_Ctrl)
+		Hotkey_Left_Alt := TransformStateReverse(OperationState,Hotkey_Left_Alt)
+		Hotkey_Right_Alt := TransformStateReverse(OperationState,Hotkey_Right_Alt)
 
-	IniWrite, %Hotkey_Left_Shift%, %INI%, 特殊热键, 左Shift
-	IniWrite, %Hotkey_Right_Shift%, %INI%, 特殊热键, 右Shift
-	IniWrite, %Hotkey_Left_Ctrl%, %INI%, 特殊热键, 左Ctrl
-	IniWrite, %Hotkey_Right_Ctrl%, %INI%, 特殊热键, 右Ctrl
-	IniWrite, %Hotkey_Left_Alt%, %INI%, 特殊热键, 左Alt
-	IniWrite, %Hotkey_Right_Alt%, %INI%, 特殊热键, 右Alt
+		KblWriteIni(Stage.Path,"基本设置",Auto_Launch,"开机自启")
+		KblWriteIni(Stage.Path,"基本设置",Launch_Admin,"管理员启动")
+		KblWriteIni(Stage.Path,"基本设置",Auto_Switch,"自动切换")
+		KblWriteIni(Stage.Path,"基本设置",Default_Keyboard,"默认输入法")
 
-	Gui, ListView, AdvancedConfig
-	LV_ModifyCol(1,"Sort")
-	Loop, % LV_GetCount()
-	{
-		LV_GetText(OutputVar, A_Index , 4)
-		OutputVar := StrReplace(Trim(OutputVar, "|"), "`n", "``n")
-		Switch A_Index
+		KblWriteIni(Stage.Path,"基本设置",TT_OnOff_Style,"切换提示")
+		KblWriteIni(Stage.Path,"基本设置",TT_Display_Time,"切换提示时间")
+		KblWriteIni(Stage.Path,"基本设置",TT_Font_Size,"切换提示文字大小")
+		KblWriteIni(Stage.Path,"基本设置",TT_Transparency,"切换提示透明度")
+		KblWriteIni(Stage.Path,"基本设置",TT_Shift,"切换提示偏移")
+		KblWriteIni(Stage.Path,"基本设置",TT_Pos_Coef,"切换提示固定位置")
+
+		KblWriteIni(Stage.Path,"基本设置",Tray_Display,"托盘图标显示")
+		KblWriteIni(Stage.Path,"基本设置",Tray_Double_Click,"托盘图标双击")
+		KblWriteIni(Stage.Path,"基本设置",Tray_Display_KBL,"托盘图标显示输入法")
+		KblWriteIni(Stage.Path,"基本设置",Tray_Display_Style,"托盘图标样式")
+		KblWriteIni(Stage.Path,"基本设置",Cur_Launch,"鼠标指针显示输入法")
+		KblWriteIni(Stage.Path,"基本设置",Cur_Launch_Style,"鼠标指针样式")
+		KblWriteIni(Stage.Path,"基本设置",Cur_Size,"鼠标指针对应分辨率")
+
+		KblWriteIni(Stage.Path,"热键屏蔽窗口列表",Trim(Disable_HotKey_App_List, " `t`n"))
+		KblWriteIni(Stage.Path,"切换屏蔽窗口列表",Trim(Disable_Switch_App_List, " `t`n"))
+		KblWriteIni(Stage.Path,"切换提示屏蔽窗口列表",Trim(Disable_TTShow_App_List, " `t`n"))
+		KblWriteIni(Stage.Path,"二次切换屏蔽窗口列表",Trim(No_TwiceSwitch_App_List, " `t`n"))
+		KblWriteIni(Stage.Path,"焦点控件切换窗口列表",Trim(FocusControl_App_List, " `t`n"))
+
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Add_To_Cn,"添加至中文窗口")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Add_To_CnEn,"添加至英文(中文)窗口")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Add_To_En,"添加至英文输入法窗口")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Remove_From_All,"移除从中英文窗口")
+
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Set_Chinese,"切换中文")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Set_ChineseEnglish,"切换英文(中文)")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Set_English,"切换英文输入法")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Toggle_CN_CNEN,"切换中英文(中文)")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Toggle_CN_EN,"切换中英文输入法")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Display_KBL,"显示当前输入法")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Reset_KBL,"重置当前输入法")
+
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Stop_KBLAS,"停止自动切换")
+		KblWriteIni(Stage.Path,"热键设置",Hotkey_Get_KeyBoard,"获取输入法IME代码")
+
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Left_Shift,"左Shift")
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Right_Shift,"右Shift")
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Left_Ctrl,"左Ctrl")
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Right_Ctrl,"右Ctrl")
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Left_Alt,"左Alt")
+		KblWriteIni(Stage.Path,"特殊热键",Hotkey_Right_Alt,"右Alt")
+
+		Gui, 55:ListView, AdvancedConfig
+		LV_ModifyCol(1,"Sort")
+		Loop, % LV_GetCount()
 		{
-			Case 1: IniWrite, %OutputVar%, %INI%, 高级设置, 内部关联
-			Case 2: IniWrite, %OutputVar%, %INI%, 高级设置, 快捷键兼容
-			Case 3: IniWrite, %OutputVar%, %INI%, 高级设置, 左键点击输入位置显示输入法状态
-			Case 4: IniWrite, %OutputVar%, %INI%, 高级设置, 左键弹起后提示输入法状态生效窗口
-			Case 5: IniWrite, %OutputVar%, %INI%, 高级设置, 定时重置输入法
-			Case 6: IniWrite, %OutputVar%, %INI%, 高级设置, 切换重置大小写
-			Case 7: IniWrite, %OutputVar%, %INI%, 高级设置, 上屏字符内容
-			Case 8: IniWrite, %OutputVar%, %INI%, 高级设置, 提示颜色
-			Case 9: IniWrite, %OutputVar%, %INI%, 高级设置, 托盘提示内容
-			Case 10: IniWrite, %OutputVar%, %INI%, 高级设置, 自动检查更新
+			LV_GetText(OutputVar, A_Index , 4)
+			OutputVar := StrReplace(Trim(OutputVar, "|"), "`n", "``n")
+			Switch A_Index
+			{
+				Case 1: KblWriteIni(Stage.Path,"高级设置",OutputVar,"内部关联")
+				Case 2: KblWriteIni(Stage.Path,"高级设置",OutputVar,"快捷键兼容")
+				Case 3: KblWriteIni(Stage.Path,"高级设置",OutputVar,"左键点击输入位置显示输入法状态")
+				Case 4: KblWriteIni(Stage.Path,"高级设置",OutputVar,"左键弹起后提示输入法状态生效窗口")
+				Case 5: KblWriteIni(Stage.Path,"高级设置",OutputVar,"定时重置输入法")
+				Case 6: KblWriteIni(Stage.Path,"高级设置",OutputVar,"切换重置大小写")
+				Case 7: KblWriteIni(Stage.Path,"高级设置",OutputVar,"上屏字符内容")
+				Case 8: KblWriteIni(Stage.Path,"高级设置",OutputVar,"提示颜色")
+				Case 9: KblWriteIni(Stage.Path,"高级设置",OutputVar,"托盘提示内容")
+				Case 10: KblWriteIni(Stage.Path,"高级设置",OutputVar,"自动检查更新")
+			}
+		}
+
+		Gui, 55:ListView, ahkGroupWin
+		SetListViewData(Stage.Path,"自定义窗口组")
+
+		Gui, 55:ListView, CustomOperation
+		SetListViewData(Stage.Path,"自定义操作")
+
+		KblWriteIni(Stage.Path,"中文窗口",Trim(INI_CN, " `t`n"))
+		KblWriteIni(Stage.Path,"英文窗口",Trim(INI_CNEN, " `t`n"))
+		KblWriteIni(Stage.Path,"英文输入法窗口",Trim(INI_EN, " `t`n"))
+		KblCommitIni(Stage)
+	} Catch Error {
+		Critical, Off
+		MsgBox, 16, 保存配置, % Error.Message
+		Return
+	} Finally {
+		KblDiscardIni(Stage)
+	}
+	Gui, 55:Destroy
+	KblRestartFromTray()
+}
+
+gSet_ReSet:
+	MsgBox, 49, 恢复默认配置, 确认恢复默认设置？当前配置将先备份。
+	IfMsgBox, OK
+	{
+		Try {
+			KblReplaceIniText(KblDefaultIni(),KblIniFingerprint(INI),"reset")
+			KblRestartFromTray()
+		} Catch Error {
+			MsgBox, 16, 恢复默认配置, % Error.Message
 		}
 	}
+Return
 
-	Gui, ListView, ahkGroupWin
-	SetListViewData("自定义窗口组")
-
-	Gui, ListView, CustomOperation
-	SetListViewData("自定义操作")
-
-	IniWrite, % Trim(INI_CN, " `t`n"), %INI%, 中文窗口
-	IniWrite, % Trim(INI_CNEN, " `t`n"), %INI%, 英文窗口
-	IniWrite, % Trim(INI_EN, " `t`n"), %INI%, 英文输入法窗口
-
-	IniWrite, %LatestCheckDateTime%, %INI%, 信息变量, 最近检查更新日期
-
-	gosub, Menu_Reload
-return
-
-gSet_ReSet: ; 重置按钮的功能
-	MsgBox, 49, 重置已有配置,此操作会删除所有KBLAutoSwitch本地配置，确认删除重置吗？
-	IfMsgBox Ok
-	{
-		RegDelete, HKEY_CURRENT_USER, Software\KBLAutoSwitch
-		FileDelete, %INI%
-		gosub, Menu_Reload
-	}
-return
-
-gMenu_Config: ; 打开配置文件功能
+gMenu_Config:
 	FilePathRun(INI)
 Return
 
-gMenu_Icos: ; 打开图标文件路径
+gMenu_Icos:
 	FilePathRun(A_ScriptDir "\Icos\" Tray_Display_Style)
 Return
 
-gMenu_Curs: ; 打开鼠标指针文件路径
+gMenu_Curs:
 	FilePathRun(A_ScriptDir "\Curs\" Cur_Launch_Style "\" WindowsHeight)
 Return
 
-gReset_Value: ; 重置默认值
+gReset_Value:
 	Switch A_GuiControl
 	{
 		Case "vReset_Disable_HotKey":tempVar:="",Hwnd:=DisableHotKey_hwnd
@@ -1802,7 +1768,7 @@ gReset_Value: ; 重置默认值
 		Case "vReset_Disable_TTShow":tempVar:="窗口切换=ahk_class MultitaskingViewFrame",Hwnd:=DisableTTShow_hwnd
 		Case "vReset_No_TwiceSwitch":tempVar:="TC新建文件夹=ahk_class TCOMBOINPUT`nTC搜索=ahk_class TFindFile`nTC快搜=ahk_class TQUICKSEARCH",Hwnd:=NoTwiceSwitch_hwnd
 		Case "vReset_FocusControl":tempVar:="Xshell=ahk_exe Xshell.exe`nSteam=ahk_exe Steam.exe`nYoudaoDict=ahk_exe YoudaoDict.exe",Hwnd:=FocusControl_hwnd
-		
+
 		Case "vReset_Cn":tempVar:="win搜索栏=ahk_exe SearchApp.exe`nOneNote for Windows 10=uwp  OneNote for Windows 10",Hwnd:=KBLWinsCN_hwnd
 		Case "vReset_CnEn":tempVar:="win桌面=ahk_class WorkerW ahk_exe explorer.exe`nwin桌面=ahk_class Progman ahk_exe explorer.exe`n文件资源管理器=ahk_class CabinetWClass ahk_exe explorer.exe`ncmd=ahk_exe cmd.exe`n任务管理器=ahk_exe taskmgr.exe",Hwnd:=KBLWinsCNEN_hwnd
 		Case "vReset_En":tempVar:="死亡细胞=ahk_exe deadcells.exe`n闹钟和时钟=uwp 闹钟和时钟",Hwnd:=KBLWinsEN_hwnd
@@ -1810,12 +1776,12 @@ gReset_Value: ; 重置默认值
 	GuiControl,, %Hwnd%, %tempVar%
 Return
 
-gChange_Tray_Display_Style: ; 变更托盘图标
+gChange_Tray_Display_Style:
 	GuiControlGet, OutputVar,, Tray_Display_Style
 	GuiControl,, %Tray_Display_Style_Pic_hwnd%, %A_ScriptDir%\Icos\%OutputVar%\%SystemUsesLightTheme_Str%_Cn.ico
 Return
 
-gChange_Cur_Launch_Style: ; 变更鼠标指针
+gChange_Cur_Launch_Style:
 	GuiControlGet, OutputVar,, Cur_Launch_Style
 	ExistCurSize_Show := ""
 	Loop Files, %A_ScriptDir%\Curs\%OutputVar%\*, D
@@ -1825,11 +1791,11 @@ gChange_Cur_Launch_Style: ; 变更鼠标指针
 	Else
 		CurSize_Show := StrSplit(ExistCurSize_Show, "|")[2]
 	GuiControl,, Cur_Size, |自动%ExistCurSize_Show%
-	GuiControl, Choose, Cur_Size, % !Cur_Size?1:!getIndexDropDownList(ExistCurSize_Show,Cur_Size)?1:getIndexDropDownList(ExistCurSize_Show,Cur_Size)
+	GuiControl, ChooseString, Cur_Size, % (Cur_Size && InStr(ExistCurSize_Show "|","|" Cur_Size "|")) ? Cur_Size : "自动"
 	GuiControl,, %Cur_Launch_Style_Pic_hwnd%, % getCurPath(OutputVar,CurSize_Show,"NORMAL_Cn")
 Return
 
-gCurrentWin_Add: ; 添加当前已有窗口至KBL
+gCurrentWin_Add:
 	global CurrentWin_AddFlag := A_GuiControl
 	Switch CurrentWin_AddFlag
 	{
@@ -1869,7 +1835,7 @@ gCurrentWin_Add: ; 添加当前已有窗口至KBL
 	DetectHiddenWindows %Prev_DetectHiddenWindows%
 Return
 
-gCurrentWin_Sub: ; 删除已有窗口
+gCurrentWin_Sub:
 	global CurrentWin_SubFlag := A_GuiControl
 	Switch CurrentWin_SubFlag
 	{
@@ -1917,7 +1883,7 @@ gCurrentWin_Sub: ; 删除已有窗口
 	Menu, Menu_KBLWin, Show,% x,% y+h+2
 Return
 
-gAdvanced_Add: ; 自定义窗口添加
+gAdvanced_Add:
 	ButtonNum := SubStr(A_GuiControl,7)
 	If (ButtonNum=1)
 		Gui, ListView, ahkGroupWin
@@ -1938,7 +1904,7 @@ gAdvanced_Add: ; 自定义窗口添加
 	gosub, Menu_AdvancedConfigEdit_Gui
 Return
 
-gAdvanced_Remove: ; 自定义窗口删除
+gAdvanced_Remove:
 	ButtonNum := SubStr(A_GuiControl,7)
 	If (ButtonNum=2)
 		Gui, ListView, ahkGroupWin
@@ -1946,23 +1912,23 @@ gAdvanced_Remove: ; 自定义窗口删除
 		Gui, ListView, CustomOperation
 	Loop
 	{
-	    RowNumber := LV_GetNext(RowNumber)  ; 在前一次找到的位置后继续搜索.
-	    if not RowNumber  ; 上面返回零, 所以选择的行已经都找到了.
+	    RowNumber := LV_GetNext(RowNumber)
+	    if not RowNumber
 	        break
 	    LV_Delete(RowNumber)
 	}
 	gosub, Label_Update_ListView
 Return
 
-99GuiClose: ; 关闭GUI事件
-	gosub,Menu_Reload
+99GuiClose:
+	Gui, 99:Destroy
 Return
 
-55GuiClose: ; 关闭GUI事件
-	gosub,Menu_Reload
+55GuiClose:
+	Gui, 55:Destroy
 return
 
-ListViewUpdate_Custom_Win_Group(Custom_Win_Group) { ; 更新Custom_Win_Group数据
+ListViewUpdate_Custom_Win_Group(Custom_Win_Group) {
 	Gui, ListView, ahkGroupWin
 	LV_Delete()
 	Loop, parse, Custom_Win_Group, `n, `r
@@ -1977,7 +1943,7 @@ ListViewUpdate_Custom_Win_Group(Custom_Win_Group) { ; 更新Custom_Win_Group数�
 	LV_ModifyCol(5,group_list_width_55*0.24)
 }
 
-ListViewUpdate_Custom_Hotstring(Custom_Hotstring) { ; 更新Custom_Hotstring数据
+ListViewUpdate_Custom_Hotstring(Custom_Hotstring) {
 	Gui, ListView, CustomOperation
 	LV_Delete()
 	Loop, parse, Custom_Hotstring, `n, `r
@@ -1992,27 +1958,27 @@ ListViewUpdate_Custom_Hotstring(Custom_Hotstring) { ; 更新Custom_Hotstring数�
 	LV_ModifyCol(5,group_list_width_55*0.24)
 }
 
-ListViewUpdate_Custom_Advanced_Config() { ; 更新高级配置数据
+ListViewUpdate_Custom_Advanced_Config() {
 	Gui, ListView, AdvancedConfig
 	LV_GetText(OutputVar, 6, 4)
 	LV_Modify(6, "Col3", TransformState(DefaultCapsLockState,SubStr(OutputVar, 1, 1)))
-}	
+}
 
-TransformState(String,State) { ; 将状态转换为文字
+TransformState(String,State) {
 	Loop, parse, String, |
 	    If (State+1=A_Index)
 			Return A_LoopField
 	Return State
 }
 
-TransformStateReverse(String,State) { ; 将文字转换为状态
+TransformStateReverse(String,State) {
 	Loop, parse, String, |
 	    If (State=A_LoopField)
 			Return A_Index-1
-	Return State	
+	Return State
 }
 
-getIndexDropDownList(Str,objStr) { ; 根据字符串查找DropDownList中位置
+getIndexDropDownList(Str,objStr) {
 	Loop, parse, Str, |
 	{
 	    If (A_LoopField=objStr)
@@ -2021,7 +1987,7 @@ getIndexDropDownList(Str,objStr) { ; 根据字符串查找DropDownList中位置
 	Return pos
 }
 
-getListViewData(Section) { ; 获取Listview数据
+getListViewData(Section) {
 	Loop, % LV_GetCount()
 	{
 		LV_GetText(OutputVar, A_Index, 1)
@@ -2039,14 +2005,12 @@ getListViewData(Section) { ; 获取Listview数据
 	Return Trim(IniWrite_Str,"`n")
 }
 
-SetListViewData(Section) { ; 保存Listview数据
+SetListViewData(Path, Section) {
 	LV_ModifyCol(1,"Sort")
-	IniDelete, %INI%, %Section%
-	IniWrite_Str := getListViewData(Section)
-	IniWrite, %IniWrite_Str%, %INI%, %Section%
+	KblWriteIni(Path,Section,getListViewData(Section))
 }
 
-AddMenu_KBLWin(id,MenuItem) { ; 添加窗口Menu
+AddMenu_KBLWin(id,MenuItem) {
 	WinGetTitle title, ahk_id %id%
 	WinGet, ExStyle, ExStyle, ahk_id %id%
 	if (ExStyle & 0x20 || title = "" || title = "Program Manager")
@@ -2057,7 +2021,7 @@ AddMenu_KBLWin(id,MenuItem) { ; 添加窗口Menu
 		If (text = "")
 		{
 			WinGet, style, style, ahk_id %id%
-			If !(style = "0xB4CF0000")	 ; the window isn't minimized
+			If !(style = "0xB4CF0000")
 				Return 0
 		}
 	}
@@ -2079,7 +2043,7 @@ AddMenu_KBLWin(id,MenuItem) { ; 添加窗口Menu
 	Return 1
 }
 
-Label_Add_KBLWin: ; 添加KBL窗口
+Label_Add_KBLWin:
 	WinId := WinMenuObj[A_ThisMenuItem]
 	item_key_val := getINIItem("ahk_id " WinId)
 	item := item_key_val[0] "=" item_key_val[1]
@@ -2114,7 +2078,7 @@ Label_Add_KBLWin: ; 添加KBL窗口
 	}
 Return
 
-Label_Sub_KBLWin: ; 移除KBL窗口
+Label_Sub_KBLWin:
 	KBLWinsNew := StrReplace(KBLWins, "`n" A_ThisMenuItem)
 	KBLWinsNew := StrReplace(KBLWinsNew, A_ThisMenuItem "`n")
 	KBLWinsNew := StrReplace(KBLWinsNew, A_ThisMenuItem)
@@ -2130,7 +2094,7 @@ Label_Sub_KBLWin: ; 移除KBL窗口
 	}
 Return
 
-getLVNewOrder() { ; 获取缺失序号
+getLVNewOrder() {
 	Loop % LV_GetCount()
 	{
 	    LV_GetText(Order, A_Index)
@@ -2140,7 +2104,7 @@ getLVNewOrder() { ; 获取缺失序号
 	Return Order+1
 }
 
-getExeIcoPath(exeName){ ; 根据exe名称获取exe程序路径
+getExeIcoPath(exeName){
 	If (exeName!="" && RunAnyEvFullPath!="")
 		try IniRead, ExeIcoPath, %RunAnyEvFullPath%, FullPath, %exeName%, %A_Space%
 	If (ExeIcoPath=""){
@@ -2152,16 +2116,15 @@ getExeIcoPath(exeName){ ; 根据exe名称获取exe程序路径
 		}
 	}Else{
 		Attributes := DllCall("GetFileAttributes", "str", ExeIcoPath, "uint")
-		If (Attributes=4294967295) ; 文件不存在
+		If (Attributes=4294967295)
 			ExeIcoPath := ""
-		Else If (Attributes&4194304) ; 在网络而未在本地
+		Else If (Attributes&4194304)
 			ExeIcoPath := "imageres.dll,232"
 	}
 	Return ExeIcoPath
 }
 
-;-----------------------------------【高级配置功能】-----------------------------------------------
-Menu_AdvancedConfigEdit_Gui: ; 编辑配置Gui
+Menu_AdvancedConfigEdit_Gui:
 	global Advanced_Config_Edit_Hwnd,Advanced_Config_Edit_Hwnd0,Advanced_Config_Edit_Hwnd1,Advanced_Config_Edit_Hwnd2
 	global Advanced_Config_Group_Hwnd
 	global Advanced_Config_Edit_Text0
@@ -2218,7 +2181,7 @@ Menu_AdvancedConfigEdit_Gui: ; 编辑配置Gui
 	Gui,ConfigEdit:Show,,%title%
 Return
 
-gAdvanced_Config: ; 编辑高级配置
+gAdvanced_Config:
 	if (A_GuiEvent="DoubleClick" && A_EventInfo>0){
 		RunRowNumber := A_EventInfo
 		Gui, ListView, %A_GuiControl%
@@ -2237,7 +2200,7 @@ gAdvanced_Config: ; 编辑高级配置
 	}
 Return
 
-gAdvanced_Default: ; 高级配置恢复默认
+gAdvanced_Default:
 	Switch RunRowNumber
 	{
 		Case 1:tempVar:="..\RunAny\RunAnyConfig.ini"
@@ -2254,7 +2217,7 @@ gAdvanced_Default: ; 高级配置恢复默认
 	GuiControl,, %Advanced_Config_Edit_Hwnd1%, %tempVar%
 Return
 
-gSetAdvancedConfig: ; 保存高级配置
+gSetAdvancedConfig:
 	Gui,55:Default
 	GuiControlGet, OutputVar,, %Advanced_Config_Edit_Hwnd%
 	GuiControlGet, OutputVar0,, %Advanced_Config_Edit_Hwnd0%
@@ -2280,7 +2243,7 @@ gSetAdvancedConfig: ; 保存高级配置
 		Else
 			LV_Modify(RunRowNumber, "Col3",OutputVar0)
 		LV_Modify(RunRowNumber, "Col4",OutputVar1)
-		LV_Modify(RunRowNumber, "Col5",OutputVar2)		
+		LV_Modify(RunRowNumber, "Col5",OutputVar2)
 	}
 	Gui,ConfigEdit:Destroy
 	gosub, Label_Update_ListView
@@ -2294,23 +2257,23 @@ gSetAdvancedConfig: ; 保存高级配置
 	LV_Modify(FocusNum, "+Focus +Select +Vis")
 Return
 
-gSet_Cancel: ; 取消操作
+gSet_Cancel:
 	Gui,Destroy
 return
 
-gOperation_Flag_HotString: ; 自定义操作更改为热字串类型
+gOperation_Flag_HotString:
 	GuiControlGet, OutputVar ,, %Advanced_Config_Group_Hwnd%
 	GuiControl,, %Advanced_Config_Group_Hwnd%, % StrReplace(OutputVar, "热键", "热字串")
 	GuiControl,, %Advanced_Config_Edit_Text0%, 热字串(s-)
 Return
 
-gOperation_Flag_HotKey: ; 自定义操作更改为热键类型
+gOperation_Flag_HotKey:
 	GuiControlGet, OutputVar ,, %Advanced_Config_Group_Hwnd%
 	GuiControl,, %Advanced_Config_Group_Hwnd%, % StrReplace(OutputVar, "热字串", "热键")
 	GuiControl,, %Advanced_Config_Edit_Text0%, 热键(k-)
 Return
 
-LVFocusNum(col,val) { ; 获取焦点行
+LVFocusNum(col,val) {
 	Loop % LV_GetCount()
 	{
 	    LV_GetText(OutputVar, A_Index, col)
@@ -2319,7 +2282,7 @@ LVFocusNum(col,val) { ; 获取焦点行
 	}
 }
 
-Label_ahkGroupWin_Var: ; 窗口组对应变量
+Label_ahkGroupWin_Var:
 	ConfigEdit_Flag := 1
 	ConfigEdit_h := 295
 	Text_w := 50
@@ -2331,7 +2294,7 @@ Label_ahkGroupWin_Var: ; 窗口组对应变量
 	title := "高级窗口"
 Return
 
-Label_CustomOperation_Var: ; 自定义操作对应变量
+Label_CustomOperation_Var:
 	ConfigEdit_Flag := 2
 	ConfigEdit_h := 250
 	Text_w := 60
@@ -2344,7 +2307,7 @@ Label_CustomOperation_Var: ; 自定义操作对应变量
 	title := "高级窗口"
 Return
 
-Label_AdvancedConfig_Var: ; 高级配置对应变量
+Label_AdvancedConfig_Var:
 	ConfigEdit_Flag := 3
 	ConfigEdit_h := 237
 	Text_w := 50
@@ -2356,7 +2319,7 @@ Label_AdvancedConfig_Var: ; 高级配置对应变量
 	title := "高级配置"
 Return
 
-Label_Update_ListView: ; 更新展示数据
+Label_Update_ListView:
 	Gui, ListView, ahkGroupWin
 	Custom_Win_Group_temp := getListViewData("自定义窗口组")
 	Gui, ListView, CustomOperation
@@ -2366,7 +2329,7 @@ Label_Update_ListView: ; 更新展示数据
 	groupNumObj[0] := "无"
 	Loop, parse, Custom_Win_Group_temp, `n, `r
 	{
-		MyVar := StrSplit(Trim(A_LoopField), "=")		
+		MyVar := StrSplit(Trim(A_LoopField), "=")
 		groupNameList .= "|" MyVar[2]
 		groupNameObj[MyVar[2]] := MyVar[1]
 		groupNumObj[MyVar[1]] := MyVar[2]
@@ -2376,9 +2339,8 @@ Label_Update_ListView: ; 更新展示数据
 	ListViewUpdate_Custom_Advanced_Config()
 Return
 
-;-----------------------------------【自定义操作功能】-----------------------------------------------
-TarHotFun: ; 热字串功能触发
-	TarHotFunFlag := 2 ; 1表示热字符串，2表示热键
+TarHotFun:
+	TarHotFunFlag := 2
 	TarHotVal := A_ThisHotkey
 	If (SubStr(TarHotVal, 1, 6)=":*XB0:"){
 		TarHotVal := SubStr(TarHotVal, 7)
@@ -2396,61 +2358,52 @@ TarHotFun: ; 热字串功能触发
 	TarHotFunFlag := 0
 Return
 
-BoundHotkey(BoundHotkey,Hotkey_Fun) { ; 绑定特殊热键
-	Switch Hotkey_Fun
-	{
-		Case 1: Hotkey, %BoundHotkey%, Set_Chinese
-		Case 2: Hotkey, %BoundHotkey%, Set_ChineseEnglish
-		Case 3: Hotkey, %BoundHotkey%, Set_English
-		Case 4: Hotkey, %BoundHotkey%, Toggle_CN_CNEN
-		Case 5: Hotkey, %BoundHotkey%, Toggle_CN_EN
-		Case 6: Hotkey, %BoundHotkey%, Reset_KBL
-	}
+KblCustomContext(Group, Key:="") {
+	Return WinActive("ahk_group " Group) && !WinActive("ahk_group DisableHotKeyAppList_ahk_group")
 }
 
-Label_Click_showSwitch: ; 左键点击提示
-	If (A_Cursor!="IBeam"){
-		If (shellMessageFlag=0)
+KblCustomAction(Action, Key:="") {
+	setKBLlLayout(Action-1)
+}
+
+BoundHotkey(Key, Action) {
+	Labels := ["Set_Chinese","Set_ChineseEnglish","Set_English","Toggle_CN_CNEN","Toggle_CN_EN","Reset_KBL"]
+	If (Action<1 || Action>6)
+		Return
+	If (SubStr(Key,-2)=" Up") {
+		Down := SubStr(Key,1,StrLen(Key)-3)
+		Hotkey, %Down%, ImeTapPress
+	}
+	Hotkey, %Key%, % Labels[Action]
+}
+
+ImeTapPress:
+	RememberImeTap()
+Return
+
+Label_Click_showSwitch:
+	If (A_Cursor!="IBeam") {
+		If (ImeNow()-LastAutomaticTip>140)
 			SetTimer, Label_Hide_All, -100
 		Return
 	}
-	If WinActive("ahk_group Left_Mouse_ShowKBL_Up_WinGroup"){
-		KeyWait, LButton, L
-	}
-	If OSVersion<=7
-		SetTimer,SetTimer_Label_Click_showSwitch,-100
-	Else
-		SetTimer,SetTimer_Label_Click_showSwitch,-20
-	Return
-
-	SetTimer_Label_Click_showSwitch:
-		showSwitch(LastKBLState,LastCapsState,1)
+	MouseGetPos,,, ClickWindow
+	If WinActive("ahk_group Left_Mouse_ShowKBL_Up_WinGroup")
+		KeyWait, LButton
+	SetTimer, KblClickShow, % OSVersion<=7 ? -100 : -25
 Return
 
-Label_ToEnglishInputingOpera: ; 切换到英文时处理已输入的字符
-	Thread, NoTimers, True
-	DetectHiddenWindows off
-	SetTitleMatchMode, RegEx
-	WinGet, binglingCount, Count, ahk_class i)^ATL:
-	If (Enter_Inputing_Content_Core!=0 && WinExist("ahk_group IMEInput_ahk_group") && binglingCount!=1){
-		Switch Enter_Inputing_Content_Core
-		{
-			Case 1:SendInput, {Esc}
-			Case 2:SendInput, {Enter}
-			Case 3:SendInput, {Space}
-		}
-	}
-	SetTitleMatchMode, 2
-	DetectHiddenWindows on
-	Thread, NoTimers, False
-Return
+KblClickShow() {
+	global ClickWindow
+	If (ClickWindow && ClickWindow=DllCall("GetForegroundWindow","Ptr"))
+		showSwitch(,,1)
+}
 
-;-----------------------------------【显示器相关功能】-----------------------------------------------
-monitorChange(ByRef wParam,ByRef lParam) { ; 显示器分辨率更改-重启脚本
+monitorChange(ByRef wParam,ByRef lParam) {
     SetTimer, Menu_Reload, -1000
 }
 
-getDisplayPos(X=0, Y=0, W=0, H=0) { ; 根据屏幕的分辨率获取输入法状态显示位置
+getDisplayPos(X=0, Y=0, W=0, H=0) {
 	WinGetPos, WinX, WinY, , , A
 	MonitorNum := getMonitorNum(WinX,WinY)
 	SysGet, Mon, MonitorWorkArea, MonitorNum
@@ -2458,105 +2411,94 @@ getDisplayPos(X=0, Y=0, W=0, H=0) { ; 根据屏幕的分辨率获取输入法状
 	MonHeight := MonBottom-MonTop
 	X := MonLeft+MonWidth*X*0.01
 	Y := MonTop+MonHeight*Y*0.01
-	X := X+W>MonWidth-10?MonWidth-W-10:X
-	Y := Y+H>MonHeight-10?MonHeight-H-10:Y
+	X := Max(MonLeft,Min(X,MonRight-W-10))
+	Y := Max(MonTop,Min(Y,MonBottom-H-10))
 	return {x:X, y:Y}
 }
 
-getMonitorNum(X,Y) { ; 根据指定位置获取显示器编号
+getMonitorNum(X,Y) {
     Loop,% MonitorAreaObjects.Length()
     {
-        If (X>MonitorAreaObjects[A_Index][1] && X<MonitorAreaObjects[A_Index][3] && Y>MonitorAreaObjects[A_Index][2] && Y<MonitorAreaObjects[A_Index][4])
-        	Return A_Index
+        If (X>=MonitorAreaObjects[A_Index][1] && X<MonitorAreaObjects[A_Index][3] && Y>=MonitorAreaObjects[A_Index][2] && Y<MonitorAreaObjects[A_Index][4])
+	Return A_Index
     }
     Return 1
 }
 
-;-----------------------------------【自定义功能】-----------------------------------------------
-Add_To_Cn: ; 添加到中文窗口
+Add_To_Cn:
 	AddToKBLWin("中文窗口","中文窗口,英文窗口,英文输入法窗口")
 Return
 
-Add_To_CnEn: ; 添加到英文窗口（中文）
+Add_To_CnEn:
 	AddToKBLWin("英文窗口","中文窗口,英文窗口,英文输入法窗口")
 Return
 
-Add_To_En: ; 添加到英文输入法窗口
+Add_To_En:
 	AddToKBLWin("英文输入法窗口","中文窗口,英文窗口,英文输入法窗口")
 Return
 
-Remove_From_All: ; 从配置窗口中移除，恢复为默认输入法
+Remove_From_All:
 	AddToKBLWin("","中文窗口,英文窗口,英文输入法窗口")
 Return
 
-Set_Chinese: ; 当前窗口设为中文
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
-		Return
-	If (Enter_Inputing_Content_CnTo=1)
-		Gosub, Label_ToEnglishInputingOpera
-	setKBLlLayout(0)
+Set_Chinese:
+	Critical, 20
+	If IsImeTapHotkey()
+		setKBLlLayout(0)
 Return
 
-Set_ChineseEnglish: ; 当前窗口设为英文（中文输入法）
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
-		Return
-	Gosub, Label_ToEnglishInputingOpera
-	setKBLlLayout(1)
-Return
-
-Set_English: ; 当前窗口设为英文
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
-		Return
-	Gosub, Label_ToEnglishInputingOpera
-	setKBLlLayout(2)
-Return
-
-Toggle_CN_CNEN: ; 切换中英文(中文)
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
-		Return
-	KBLState := (getIMEKBL(gl_Active_IMEwin_id)!=EN_Code?(getIMECode(gl_Active_IMEwin_id)!=0?0:1):2)
-	If (KBLState=0){
-		Gosub, Label_ToEnglishInputingOpera
+Set_ChineseEnglish:
+	Critical, 20
+	If IsImeTapHotkey()
 		setKBLlLayout(1)
-	}Else If (KBLState=1 || KBLState=2)
-		setKBLlLayout(0)
 Return
 
-Toggle_CN_EN: ; 切换中英文输入法
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
-		Return
-	KBLState := (getIMEKBL(gl_Active_IMEwin_id)!=EN_Code?(getIMECode(gl_Active_IMEwin_id)!=0?0:1):2)
-	If (KBLState=0){
-		Gosub, Label_ToEnglishInputingOpera
-		If (KBLEnglish_Exist=1)
-			setKBLlLayout(2)
-		Else
-			setKBLlLayout(1)
-	}Else If (KBLState=1 || KBLState=2)
-		setKBLlLayout(0)
+Set_English:
+	Critical, 20
+	If IsImeTapHotkey()
+		setKBLlLayout(2)
 Return
 
-Display_KBL: ; 显示当前的输入法状态
+Toggle_CN_CNEN:
+	Critical, 20
+	If IsImeTapHotkey()
+		setKBLlLayout(3)
+Return
+
+Toggle_CN_EN:
+	Critical, 20
+	If IsImeTapHotkey()
+		setKBLlLayout(4)
+Return
+
+Display_KBL:
 	showSwitch(,,1)
 Return
 
-Reset_KBL: ; 重置当前输入法键盘布局
-	If (TarHotFunFlag=0 && Outer_InputKey_Compatible=1 && A_ThisHotkey!="" && A_PriorKey!=RegExReplace(A_ThisHotkey, "iS)(~|\s|up|down)", ""))
+Reset_KBL:
+	Critical, 20
+	If IsImeTapHotkey()
+		setKBLlLayout(5)
+Return
+
+Stop_KBLAS:
+	Suspend, Permit
+	Gosub, Menu_Stop
+Return
+
+Get_KeyBoard:
+	Target := CaptureImeTarget()
+	Observed := ReadImeState(Target)
+	If (!Observed.Lang)
 		Return
-	gosub, Label_Shell_KBLSwitch
+	InputLocaleID := Format("{1:#x}", Observed.Lang)
+	Raw := Observed.HKL & 0xFFFFFFFF
+	RawHKL := Format("{1:#x}", Raw)
+	Clipboard := Raw=0x08040804 || Raw=0x04090409 ? InputLocaleID : RawHKL
+	MsgBox, 语言 ID：%InputLocaleID%`n原始 HKL：%RawHKL%`n`n已按原版规则复制布局号
 Return
 
-Stop_KBLAS: ; 停止输入法自动切换
-	gosub, Menu_Stop
-Return
-
-Get_KeyBoard: ; 手动检测键盘布局号码
-	InputLocaleID := Format("{1:#x}", getIMEKBL(gl_Active_IMEwin_id))
-	Clipboard := InputLocaleID
-	MsgBox, 键盘布局号码：%InputLocaleID%`n`n已复制到剪贴板
-Return
-
-getINIItem(TarWin:="") { ; 获取设置INI文件的key-val
+getINIItem(TarWin:="") {
 	Prev_DetectHiddenWindows := A_DetectHiddenWindows
 	DetectHiddenWindows off
 	item_key_val := Object()
@@ -2566,7 +2508,7 @@ getINIItem(TarWin:="") { ; 获取设置INI文件的key-val
 		item_key := "任务管理器"
 		item_val = ahk_exe taskmgr.exe
 		item_regex := item_val
-	}Else If (ahk_value = "explorer.exe"){ ; 针对explorer的优化
+	}Else If (ahk_value = "explorer.exe"){
 		WinGetClass, ahk_value, %TarWin%
 		If (ahk_value="CabinetWClass")
 			item_key := "文件资源管理器"
@@ -2574,7 +2516,7 @@ getINIItem(TarWin:="") { ; 获取设置INI文件的key-val
 			item_key := SubStr(ahk_value, 1, StrLen(ahk_value))
 		item_val = ahk_class %ahk_value% ahk_exe explorer.exe
 		item_regex := item_val
-	}Else If (ahk_value = "ApplicationFrameHost.exe"){ ; 针对uwp应用的优化
+	}Else If (ahk_value = "ApplicationFrameHost.exe"){
 		WinGetTitle uwp_title, %TarWin%
 		startPos := InStr(uwp_title,"-",,0)+1
 		item_key := SubStr(uwp_title, startPos)
@@ -2592,7 +2534,7 @@ getINIItem(TarWin:="") { ; 获取设置INI文件的key-val
 	Return item_key_val
 }
 
-IsHasSameRegExStr(Content,Value) { ; Content返回匹配对象
+IsHasSameRegExStr(Content,Value) {
 	RegExStr:=""
 	Loop, parse, Content, `n, `r
 	{
@@ -2604,7 +2546,7 @@ IsHasSameRegExStr(Content,Value) { ; Content返回匹配对象
 			ReadyValue := A_LoopField
 		}
 		word_array := StrSplit(Value, "-|-")
-		For K, V in word_array {	
+		For K, V in word_array {
 			If (ReadyValue=V)
 				RegExStr .= "|\n" A_LoopField "|" A_LoopField "\n|" A_LoopField
 		}
@@ -2613,7 +2555,7 @@ IsHasSameRegExStr(Content,Value) { ; Content返回匹配对象
 	return RegExStr=""?RegExStr:"(" RegExStr ")"
 }
 
-GetRealItem_key(Section,item_key) { ; 获取合适的Item_key
+GetRealItem_key(Section,item_key) {
 	original_item_key := item_key
 	Loop
 	{
@@ -2626,44 +2568,39 @@ GetRealItem_key(Section,item_key) { ; 获取合适的Item_key
 	}
 }
 
-AddToKBLWin(KBLName,KBLList,TarWin:="") { ; 将当前窗口添加至指定KBL窗口，KBL窗口为空则去除
-	Thread, NoTimers , True
-	item_key_val := getINIItem(TarWin)
-	item_key := item_key_val[0]
-	item_val := item_key_val[1]
-	item_regex := item_key_val[2]
-	If (item_key = "")
+AddToKBLWin(KBLName,KBLList,TarWin:="") {
+	Critical, 30
+	Item := getINIItem(TarWin)
+	If (Item[0]="")
 		Return
-	If (KBLName!=""){	
-		IniRead, res, %INI%, %KBLName%
-		TarItem_keys := IsHasSameRegExStr(res,item_regex)
-		If (TarItem_keys!="") {
-			msg := "【" TarItem_keys[1] "】 已存在于【" KBLName "】！"
-		}Else{
-			item_key := GetRealItem_key(KBLName,item_key)
-			IniWrite, %item_val%, %INI%, %KBLName%, %item_key%
-			msg := "【" item_key "】 添加到【" KBLName "】 【成功】！"
+	Stage := 0
+	Try {
+		Stage := KblBeginIni()
+		For _, Section in StrSplit(KBLList,",") {
+			IniRead, Old, % Stage.Path, %Section%
+			Found := IsHasSameRegExStr(Old,Item[2])
+			If (Section=KBLName) {
+				If (!Found)
+					KblWriteIni(Stage.Path,Section,Item[1],GetRealItem_key(Section,Item[0]))
+			} Else If (Found) {
+				Text := ""
+				Loop, Parse, Old, `n, `r
+					If !IsHasSameRegExStr(A_LoopField,Item[2])
+						Text .= A_LoopField "`n"
+				KblWriteIni(Stage.Path,Section,Trim(Text,"`n"))
+			}
 		}
-	}Else
-		msg := "【" item_key "】 移除 【成功】！"
-	Loop, parse, KBLList, `,
-	{
-	    If (A_LoopField=KBLName)
-	    	Continue
-	    Else {
-	    	IniRead, res, %INI%, %A_LoopField%
-	    	RegExStr := IsHasSameRegExStr(res,item_regex)
-	    	resNew := RegExReplace(res, RegExStr)
-	    	IniDelete, %INI%, %A_LoopField%
-	    	IniWrite, %resNew%, %INI%, %A_LoopField%
-	    }
+		If (KblCommitIni(Stage)!=Stage.Stamp)
+			SetTimer, Menu_Reload, -350
+		showToolTip(KBLName="" ? "已从输入法窗口组移除。" : "窗口已归入「" KBLName "」。", State_ShowTime)
+	} Catch Error {
+		showToolTip(Error.Message, 2400)
+	} Finally {
+		KblDiscardIni(Stage)
 	}
-	showToolTip(msg, State_ShowTime)
-	Thread, NoTimers , False
 }
 
-;-----------------------------------【设置读取功能】-----------------------------------------------
-Label_ReadCustomKBLWinGroup: ; 读取自定义KBL窗口组
+Label_ReadCustomKBLWinGroup:
 	Loop, parse, Custom_Win_Group, `n, `r
 	{
 		MyVar := StrSplit(Trim(A_LoopField), "=")
@@ -2681,28 +2618,29 @@ Label_ReadCustomKBLWinGroup: ; 读取自定义KBL窗口组
 	}
 Return
 
-Label_ReadExistIcoStyles: ; 读取Icos文件夹图标
-	global ExistIcoStyles := "" ;鼠标指针分辨率字符串
+Label_ReadExistIcoStyles:
+	global ExistIcoStyles := ""
 	Loop Files, %A_ScriptDir%\Icos\*, D
 		ExistIcoStyles := ExistIcoStyles "|" A_LoopFileName
-	if (Tray_Display_Style="" or !InStr(ExistIcoStyles, "|" Tray_Display_Style))
-		Tray_Display_Style := TransformState(ExistIcoStyles,1)
+	if (!InStr(ExistIcoStyles "|", "|" Tray_Display_Style "|"))
+		Tray_Display_Style := StrSplit(ExistIcoStyles,"|")[2]
 	ExistIcoStyles := Trim(ExistIcoStyles,"|")
 Return
 
-Label_ReadExistCurStyles: ; 读取Curs文件夹鼠标指针
-	global ExistCurStyles := "" ;鼠标指针分辨率字符串
+Label_ReadExistCurStyles:
+	global ExistCurStyles := ""
 	Loop Files, %A_ScriptDir%\Curs\*, D
 		ExistCurStyles := ExistCurStyles "|" A_LoopFileName
-	if (Cur_Launch_Style="" or !InStr(ExistCurStyles, "|" Cur_Launch_Style))
-		Cur_Launch_Style := TransformState(ExistCurStyles,1)
+	if (!InStr(ExistCurStyles "|", "|" Cur_Launch_Style "|"))
+		Cur_Launch_Style := StrSplit(ExistCurStyles,"|")[2]
 	ExistCurStyles := Trim(ExistCurStyles,"|")
 Return
 
-Label_ReadExistEXEIcos: ; 读取exe图标
+Label_ReadExistEXEIcos:
 	global RunAnyEvFullPath := ""
-	If (InStr(Open_Ext, "RunAnyConfig.ini"))
-		IniRead, RunAEvFullPathIniDir, % GetAbsPath(Open_Ext), Config, RunAEvFullPathIniDir, %A_Space%
+	If !InStr(Open_Ext, "RunAnyConfig.ini")
+		Return
+	IniRead, RunAEvFullPathIniDir, % GetAbsPath(Open_Ext), Config, RunAEvFullPathIniDir, %A_Space%
 		If (RunAEvFullPathIniDir="")
 			RunAnyEvFullPath := A_AppData "\RunAny\RunAnyEvFullPath.ini"
 		Else
@@ -2711,49 +2649,52 @@ Label_ReadExistEXEIcos: ; 读取exe图标
 			RunAnyEvFullPath := ""
 Return
 
-;-----------------------------------【接收消息功能】-----------------------------------------------
-Receive_WM_COPYDATA(ByRef wParam,ByRef lParam) { ; 接收消息
-    StringAddress := NumGet(lParam + 2*A_PtrSize)  ; 获取 CopyDataStruct 的 lpData 成员.
-    CopyOfData := StrGet(StringAddress)  ; 从结构中复制字符串.
-    Remote_Dyna_Run(CopyOfData)
-    return 1  ; 返回 1(true) 是回复此消息的传统方式.
+Receive_WM_COPYDATA(wParam, lParam, Msg, Hwnd) {
+	If (Hwnd!=A_ScriptHwnd || !lParam)
+		Return 0
+	Size := NumGet(lParam+A_PtrSize, "UInt"), Address := NumGet(lParam+2*A_PtrSize, "Ptr")
+	If (!Address || Size<4 || Size>256 || Mod(Size,2) || NumGet(Address+Size-2,"UShort")!=0)
+		Return 0
+	Action := StrGet(Address, (Size//2)-1, "UTF-16")
+	Return Remote_Dyna_Run(Action)
 }
 
-Remote_Dyna_Run(remoteRun) { ; 接收消息执行指定标签
-	if(IsLabel(remoteRun)){
-		Gosub,%remoteRun%
-		return
-	}
+Remote_Dyna_Run(Action) {
+	If !RegExMatch(Action,"i)^(Set_Chinese|Set_ChineseEnglish|Set_English|Toggle_CN_CNEN|Toggle_CN_EN|Display_KBL|Reset_KBL|Stop_KBLAS|Get_KeyBoard|Add_To_Cn|Add_To_CnEn|Add_To_En|Remove_From_All|Menu_Stop|Menu_Reload|Menu_Exit|Label_KBLState_Detect|Label_Shell_KBLSwitch|Label_SetTimer_ResetKBL)$")
+		Return 0
+	If (Action="Label_Shell_KBLSwitch" || Action="Label_SetTimer_ResetKBL")
+		Action := "Reset_KBL"
+	Gosub, %Action%
+	Return 1
 }
 
-Send_WM_COPYDATA(ByRef StringToSend, ByRef TargetScriptTitle, wParam:=0) { ; 发送消息
-    VarSetCapacity(CopyDataStruct, 3*A_PtrSize, 0)  ; 分配结构的内存区域.
-    ; 首先设置结构的 cbData 成员为字符串的大小, 包括它的零终止符:
+Send_WM_COPYDATA(ByRef StringToSend, ByRef TargetScriptTitle, wParam:=0) {
+    VarSetCapacity(CopyDataStruct, 3*A_PtrSize, 0)
+
     SizeInBytes := (StrLen(StringToSend) + 1) * (A_IsUnicode ? 2 : 1)
-    NumPut(SizeInBytes, CopyDataStruct, A_PtrSize)  ; 操作系统要求这个需要完成.
-    NumPut(&StringToSend, CopyDataStruct, 2*A_PtrSize)  ; 设置 lpData 为到字符串自身的指针.
+    NumPut(SizeInBytes, CopyDataStruct, A_PtrSize)
+    NumPut(&StringToSend, CopyDataStruct, 2*A_PtrSize)
     Prev_DetectHiddenWindows := A_DetectHiddenWindows
     Prev_TitleMatchMode := A_TitleMatchMode
     DetectHiddenWindows On
     SetTitleMatchMode 2
-    TimeOutTime := 4000  ; 可选的. 等待 receiver.ahk 响应的毫秒数. 默认是 5000
-    ; 必须使用发送 SendMessage 而不是投递 PostMessage.
-    SendMessage, 0x004A, %wParam%, &CopyDataStruct,, %TargetScriptTitle%  ; 0x004A 为 WM_COPYDAT
-    DetectHiddenWindows %Prev_DetectHiddenWindows%  ; 恢复调用者原来的设置.
-    SetTitleMatchMode %Prev_TitleMatchMode%         ; 同样.
-    return ErrorLevel  ; 返回 SendMessage 的回复给我们的调用者.
+    TimeOutTime := 4000
+
+    SendMessage, 0x004A, %wParam%, &CopyDataStruct,, %TargetScriptTitle%
+    DetectHiddenWindows %Prev_DetectHiddenWindows%
+    SetTitleMatchMode %Prev_TitleMatchMode%
+    return ErrorLevel
 }
 
-;-----------------------------------【内部关联功能】-----------------------------------------------
-FilePathRun(FilePath) { ; 使用内部关联打开文件
+FilePathRun(FilePath) {
 	FileGetAttrib, Attributes, %FilePath%
 	If InStr(Attributes, "D")
 		FileExt := "folder"
 	Else{
-		SplitPath, FilePath,,, FileExt  ; 获取文件扩展名.
+		SplitPath, FilePath,,, FileExt
 		If (FileExt="")
 			FileExt := SubStr(FilePath,InStr(FilePath, ".",,0))
-		If (FileExt="lnk"){		
+		If (FileExt="lnk"){
 			FileGetShortcut, %FilePath%, FilePath
 			SplitPath, FilePath,,, FileExt
 			If (FileExt="")
@@ -2772,7 +2713,7 @@ FilePathRun(FilePath) { ; 使用内部关联打开文件
 	}
 }
 
-ReadExtRunList(Open_Ext,openExtList:="") { ; 读取内部关联
+ReadExtRunList(Open_Ext,openExtList:="") {
 	openExtListObj := Object()
 	Loop, parse, openExtList, |
 	    openExtListObj[A_LoopField]:=1
@@ -2785,7 +2726,7 @@ ReadExtRunList(Open_Ext,openExtList:="") { ; 读取内部关联
     Return openExtRunList.Count()
 }
 
-ReadExtRunList_RA(openExtConfig,openExtListObj) { ; 读取内部关联-RA
+ReadExtRunList_RA(openExtConfig,openExtListObj) {
     IniRead, openExtVar, %openExtConfig%, OpenExt
     openExtVar := StrReplace(openExtVar, "`%A_ScriptDir`%", "`%A_WorkingDir`%")
     SplitPath, openExtConfig, OutFileName, OutDir
@@ -2805,15 +2746,15 @@ ReadExtRunList_RA(openExtConfig,openExtListObj) { ; 读取内部关联-RA
         If (File_Open_Exe!=""){
             Loop, parse,% itemList[2], %A_Space%
             {
-            	if (openExtListObj!=0 && openExtListObj.Count()=0)
-            		Break
+	if (openExtListObj!=0 && openExtListObj.Count()=0)
+		Break
                 extLoopField:=RegExReplace(A_LoopField,"^\.","")
                 If(extLoopField="http" or extLoopField="https" or extLoopField="www" or extLoopField="ftp")
                     extLoopField := "html"
                 if (openExtListObj=0 || openExtListObj.HasKey(extLoopField)){
-                	openExtRunList[extLoopField] := File_Open_Exe
-                	openExtRunList_Parm[extLoopField] := File_Open_Exe_Parm
-                	openExtListObj.Delete(extLoopField)
+	openExtRunList[extLoopField] := File_Open_Exe
+	openExtRunList_Parm[extLoopField] := File_Open_Exe_Parm
+	openExtListObj.Delete(extLoopField)
                 }
             }
         }
@@ -2822,7 +2763,7 @@ ReadExtRunList_RA(openExtConfig,openExtListObj) { ; 读取内部关联-RA
     WorkingDirOld := A_WorkingDir
 }
 
-GetOpenExe(Open_Exe,RunAnyConfigPath) { ; 获取打开后缀的应用（RA无路径）
+GetOpenExe(Open_Exe,RunAnyConfigPath) {
     IniRead, RunAEvFullPathIniDir, %RunAnyConfigPath%, Config, RunAEvFullPathIniDir, %A_Space%
     If (RunAEvFullPathIniDir="")
         RunAnyEvFullPath := A_AppData "\RunAny\RunAnyEvFullPath.ini"
@@ -2840,7 +2781,7 @@ GetOpenExe(Open_Exe,RunAnyConfigPath) { ; 获取打开后缀的应用（RA无路
     Return Open_Exe
 }
 
-GetAbsPath(filePath) { ; 获取文件绝对路径
+GetAbsPath(filePath) {
     Transform, filePath, Deref, %filePath%
     SplitPath, filePath, OutFileName, OutDir
     WorkingDirOld := A_WorkingDir
@@ -2851,255 +2792,7 @@ GetAbsPath(filePath) { ; 获取文件绝对路径
     Return filePath
 }
 
-;-----------------------------------【网络下载功能】-----------------------------------------------
-; 来源： https://www.autoahk.com/archives/12670
-UrlDownloadToVar(url,mode:="Get",headers:="") { ; 下载文件到变量
-	static whr := ComObjCreate("WinHttp.WinHttpRequest.5.1")
-	whr.SetTimeouts(500,2000,2000,5000)
-	whr.Open(mode, url, true)
-	if (headers != "") 
-		for key, value in headers
-			whr.SetRequestHeader(key, value)
-	whr.Send()
-	whr.WaitForResponse()
-	return whr.ResponseText
-}
-
-; 来源： https://www.autoahk.com/archives/37095
-DownloadFile(url,filename,SaveFileAs,ExpectedFileSize := 0) { ; 下载文件
-	global downurl := url
-	global downfilename := filename
-	global downfilepath := SaveFileAs
-	global FinalFileSize := ExpectedFilesize
-	global DownloadPid := URLDownloadToFile(downurl,downfilepath)
-	;创建进度条
-	global DownloadProgress_hwnd,DownloadTime_hwnd,DownloadTitleText_hwnd,DownloadText_hwnd,ReUpdateDownload_hwnd,Reload_hwnd
-	try{
-		WebRequest := ComObjCreate("WinHttp.WinHttpRequest.5.1")
-		;Download the headers
-		WebRequest.Open("HEAD", StrReplace(downurl, "*0 "))
-		WebRequest.Send()
-		try {
-			FinalFileSize := WebRequest.GetResponseHeader("Content-Length")	;获取文件大小
-		}catch e { ;无法获取文件大小
-			FinalFileSize := ExpectedFilesize ; 赋于传入的值
-		}
-	}
-	Gui, DownloadProgress:Destroy
-	gui, DownloadProgress:font, s15
-	Gui, DownloadProgress:Add, Text,w500 HwndDownloadTitleText_hwnd Center, %最新版本% 版本下载更新中...
-	gui, DownloadProgress:font, s13
-	Gui, DownloadProgress:Add, Text,w280, % "文件名称: " downfilename
-	Gui, DownloadProgress:Add, Text,x+50 yp w170 HwndDownloadTime_hwnd, 耗时: 0s
-	Gui, DownloadProgress:Add, Text,xm y+10 w280 HwndDownloadFileSize_hwnd, % "文件大小: 0KB/" FileSizeFormat(FinalFileSize)
-	Gui, DownloadProgress:Add, Text,x+50 yp w170 HwndDownloadPercent_hwnd, 下载进度: 0.00 `%
-	Gui, DownloadProgress:Add, Progress, xm w500 h35 cGreen BackgroundSilver Range0-1000 HwndDownloadProgress_hwnd, 0
-	Gui, DownloadProgress:Add, Text,w200 HwndDownloadText_hwnd, 下载速度: 0.00 KB`/s
-	Gui, DownloadProgress:Add, Text,y+10 w400 HwndDownloadText1_hwnd, 预估剩余时间: 0秒
-	Gui, DownloadProgress:Font, underline
-	Gui, DownloadProgress:Add, Text,x420 yp Cblue GgMenu_Help, 更新记录
-	Gui, DownloadProgress:Add, Button, x235 yp-35 Default w80 ggReUpdateDownload HwndReUpdateDownload_hwnd, 重新下载
-	Gui, DownloadProgress:Add, Button, x235 yp Default w80 gMenu_Reload HwndReload_hwnd, 重启软件
-	GuiControl, Hide, %Reload_hwnd%
-	Gui, DownloadProgress:Font, norm
-	Gui, DownloadProgress:Show, ,%APPName% %最新版本% 版本更新
-	LastSizeTick := 0
-	LastSize := 0
-	global DownloadStartTime := A_TickCount
-	global CurrentSizeTick := A_TickCount
-	; 定时更新进度条
-	SetTimer, __UpdateProgressBar, 100
-}
-
-Label_CloseKBLDownload: ; 关闭下载进程
-	Prev_DetectHiddenWindows := A_DetectHiddenWindows
-	DetectHiddenWindows on
-	WinGet, OutputVar, PID , KBLDownload.ahk ahk_exe KBLAutoSwitch.exe
-	Process, Close , %OutputVar%
-	DetectHiddenWindows %Prev_DetectHiddenWindows%
-Return
-
-DownloadProgressGuiClose: ; 下载Gui关闭
-	SetTimer, __UpdateProgressBar, off
-	Gosub, Label_CloseKBLDownload
-	Gui, DownloadProgress:Destroy
-Return
-	
-__UpdateProgressBar: ; 更新下载进度条
-	;获取当前已下载文件大小
-	CurrentSize := FileOpen(downfilepath, "r").Length ;FileGetSize wouldn't return reliable results
-	CurrentSizeTick := A_TickCount
-	;计算下载速度 /1024转成 "KB/s"
-	Duration := "耗时: " SecondsFormat((CurrentSizeTick-DownloadStartTime)/1000)
-	PercentDone := Round(CurrentSize/FinalFileSize*100,2)
-	;更新进度条文本
-	GuiControl,, %DownloadTime_hwnd%, %Duration%
-	GuiControl,, %DownloadFileSize_hwnd%, % "文件大小: " FileSizeFormat(CurrentSize) "/" FileSizeFormat(FinalFileSize)
-	GuiControl,, %DownloadProgress_hwnd%, % PercentDone*10
-	GuiControl,, %DownloadPercent_hwnd%, 下载进度: %PercentDone% `%
-	If (ProgressCount=10){
-		ProgressCount := 0
-		SpeedOrig := Round((CurrentSize-LastSize)/((CurrentSizeTick-LastSizeTick)/1000), 2)
-		SpeedText := "下载速度: " SpeedFormat(SpeedOrig)
-		;保存文件大小 和 本次调用的时间tick
-		LastSizeTick := CurrentSizeTick
-		LastSize := FileOpen(downfilepath, "r").Length
-		RemainTime := "预估剩余时间: " SecondsFormat((FinalFileSize - CurrentSize)/SpeedOrig) ;文件大小除1024转成KB
-		GuiControl,, %DownloadText_hwnd%, %SpeedText%
-		GuiControl,, %DownloadText1_hwnd%, %RemainTime%
-	}Else{
-		ProgressCount += 1
-	}
-	If (PercentDone=100)
-		Gosub, Label_DownloadComplete
-Return
-
-Label_DownloadComplete: ; 下载完成
-	SetTimer, __UpdateProgressBar, off
-	FileReadLine, downfileLine, %downfilepath%, 2
-	FileGetSize, downfileSize, %downfilepath%
-	SpeedOrig := Round(downfileSize/((CurrentSizeTick-DownloadStartTime)/1000), 2)
-	SpeedText := "下载速度: " SpeedFormat(SpeedOrig)
-	GuiControl,, %DownloadText_hwnd%, %SpeedText%
-	If (InStr(downfileLine, 最新版本) && downfileSize=ahk文件大小){
-		GuiControl,, %DownloadTitleText_hwnd%, 恭喜！%最新版本% 版本更新完成！重启软件生效！
-		Gosub, Label_Update_LatestCheckDateTime
-		Gosub, Label_Update_Backup
-		FileMove, %downfilepath%, %A_ScriptFullPath%, 1
-		GuiControl, Hide, %ReUpdateDownload_hwnd%
-		GuiControl, Show, %Reload_hwnd%
-		MsgBox, 52, %APPName%, 是否打开【帮助文档】查看【更新日志】？
-		IfMsgBox Yes
-		{
-			Gosub, gMenu_Help
-			Sleep, 500
-		}
-		Gui, DownloadProgress:Show
-	}Else{
-		GuiControl, +cred, %DownloadProgress_hwnd%
-		GuiControl,, %DownloadTitleText_hwnd%, %最新版本% 版本更新失败！！！
-		GuiControl, Hide, %Reload_hwnd%
-		GuiControl, Show, %ReUpdateDownload_hwnd%
-	}
-Return
-
-Label_Update_Backup: ; 更新版本备份旧版本
-	if !FileExist(A_ScriptDir "\Backups")
-    	FileCreateDir, %A_ScriptDir%\Backups
-	FileCopy, %A_ScriptFullPath%, %A_ScriptDir%\Backups\KBLAutoSwitch_v%APPVersion%.ahk, 1
-	FileCopy, %INI%, %A_ScriptDir%\Backups\KBLAutoSwitch_v%APPVersion%.ini, 1
-Return
-
-gReUpdateDownload: ; 重新下载新版本
-	GuiControl, , %DownloadProgress_hwnd%, 0
-	GuiControl, +cGreen, %DownloadProgress_hwnd%, 0
-	GuiControl, Hide, %Reload_hwnd%
-		GuiControl, Show, %ReUpdateDownload_hwnd%
-	DownloadStartTime := A_TickCount
-	GuiControl,, %DownloadTitleText_hwnd%, %最新版本% 版本下载更新中...
-	DownloadPid := URLDownloadToFile(downurl,downfilepath)
-	SetTimer, __UpdateProgressBar, 100
-Return
-
-URLDownloadToFile(url,SaveFileAs){ ; 开启新的ahk进程下载文件
-	Gosub, Label_CloseKBLDownload
-	If (FileExist(KBLDownloadPath))
-		FileDelete, %KBLDownloadPath%
-	If (FileExist(SaveFileAs))
-		FileDelete, %SaveFileAs%
-	FileAppend,
-	(
-#NoEnv
-#SingleInstance Force
-#NoTrayIcon
-	UrlDownloadToFile, %url%, %SaveFileAs%
-),%KBLDownloadPath%
-	Sleep,100
-	Run, *RunAs %A_AhkPath%%A_Space%%KBLDownloadPath%, , , OutputVarPID
-	Return OutputVarPID
-}
-
-FileSizeFormat(FileSize){ ; 格式化文件大小
-	unit := 0
-	Loop, 5{
-		If (FileSize<1024)
-			Break
-		Else{
-			FileSize := FileSize/1024
-			unit ++
-		}
-	}
-	If (unit=0)
-		unit := "B"
-	Else If (unit=1)
-		unit := "KB"
-	Else If (unit=2)
-		unit := "MB"
-	Else If (unit=3)
-		unit := "GB"
-	Else If (unit=4)
-		unit := "TB"
-	return Round(FileSize, 2) " " unit
-}
-
-SecondsFormat(Seconds){ ; 格式化时间
-	TimeString := ""
-	If (Seconds>=31536000){
-		TimeString .= Round(Seconds/31536000) "年"
-		Seconds := Mod(Seconds, 31536000)
-	}
-	If (Seconds>=2592000){
-		TimeString .= Round(Seconds/2592000) "月"
-		Seconds := Mod(Seconds, 2592000)
-	}
-	If (Seconds>=86400){
-		TimeString .= Round(Seconds/86400) "天"
-		Seconds := Mod(Seconds, 86400)
-	}
-	If (Seconds>=3600){
-		TimeString .= Round(Seconds/3600) "小时"
-		Seconds := Mod(Seconds, 3600)
-	}
-	If (Seconds>60){
-		TimeString .= Round(Seconds/60) "分钟"
-		Seconds := Mod(Seconds, 60)
-	}
-	TimeString .= Round(Seconds) "秒"
-	return TimeString
-}
-
-SpeedFormat(Speed){ ; 格式化下载速度
-	;计数单位
-	SpeedUnit := "B/s"
-	If (Speed>1073741824) {
-		; 转成MB/s
-		SpeedUnit := "GB/s"
-		Speed := Round(Speed/1073741824, 2)
-	}Else If (Speed>1048576) {
-		; 转成MB/s
-		SpeedUnit := "MB/s"
-		Speed := Round(Speed/1048576, 2)
-	}Else If (Speed>1024) {
-		; 转成MB/s
-		SpeedUnit := "KB/s"
-		Speed := Round(Speed/1024, 2)
-	}
-	SpeedText := Speed " " SpeedUnit
-	Return SpeedText
-}
-
-;-----------------------------------【辅助函数功能】-----------------------------------------------
-GetVersionComp(Version){ ; 获取版本字符串
-	Version:=LTrim(LTrim(Version, "v"), "V")
-	NewStr := StrReplace(Version, ".")
-	If (StrLen(NewStr)=3){
-		NewStr := NewStr . "0"
-	}
-	Return NewStr
-}
-
-; 来源： https://www.autoahk.com/archives/16443
-GetCaret(Byref CaretX="", Byref CaretY="") { ; 获取输入光标位置
+GetCaret(Byref CaretX="", Byref CaretY="") {
 	static init
 	CoordMode, Caret, Screen
 	Loop 2
@@ -3139,10 +2832,10 @@ GetCaret(Byref CaretX="", Byref CaretY="") { ; 获取输入光标位置
 	return {x:CaretX, y:CaretY}
 }
 
-getINISwitchWindows(INIVar:="",groupName:="",Delimiters:="`n") { ; 从配置文件读取切换窗口
+getINISwitchWindows(INIVar:="",groupName:="",Delimiters:="`n") {
 	Loop, parse, INIVar, %Delimiters%, `r
 	{
-		MyVar := StrSplit(Trim(A_LoopField), "=")
+		MyVar := StrSplit(Trim(A_LoopField), "=",,2)
 		MyVar_Key := MyVar[1]
 		MyVar_Val := MyVar[2]
 		If (MyVar_Key="")
@@ -3165,25 +2858,1352 @@ getINISwitchWindows(INIVar:="",groupName:="",Delimiters:="`n") { ; 从配置文�
 	}
 }
 
-showToolTip(Msg="", ShowTime=1000) { ; ToolTip提示信息
+showToolTip(Msg="", ShowTime=1000) {
 	ToolTip, %Msg%
-	SetTimer, Timer_Remove_ToolTip, %ShowTime%
+	SetTimer, Timer_Remove_ToolTip, % -Max(1,ShowTime)
 	Return
-	
-	Timer_Remove_ToolTip:  ; 移除ToolTip
+
+	Timer_Remove_ToolTip:
 		SetTimer, Timer_Remove_ToolTip, Off
 		ToolTip
 	Return
 }
 
-getCurPath(Cur_Style:="",CurSize:=1080,CurName:="") { ; 获取鼠标指针路径
+getCurPath(Cur_Style:="",CurSize:=1080,CurName:="") {
 	If (!CurSize)
 		CurPath := A_ScriptDir "\Curs\" Cur_Style "\" CurName
 	Else
 		CurPath := A_ScriptDir "\Curs\" Cur_Style "\" CurSize "\" CurName
 	if FileExist(CurPath ".ani")
-    	CurPath := CurPath ".ani"
+	CurPath := CurPath ".ani"
     Else
-    	CurPath := CurPath ".cur"
+	CurPath := CurPath ".cur"
     Return CurPath
+}
+
+; 命令行和实例生命周期。只有获得交接凭证的子进程才会初始化常驻功能。
+KblDispatch() {
+	global KblLife, APPVersion, INI, Launch_Admin
+	Count := A_Args.Length()
+	Arg := Count ? A_Args[1] : ""
+	If (Count=1 && (Arg="-v" || Arg="--version")) {
+		KblPrint(APPVersion)
+		ExitApp, 0
+	}
+	If (Count=1 && (Arg="-h" || Arg="--help")) {
+		KblPrint("KBLAutoSwitch " APPVersion "`n无参数：启动或重启`n--start：确保运行`n-r, --restart：重启`n-q, --quit：退出`n-s, --status：查询`n-v, --version：版本`n-h, --help：帮助`n退出码：0 成功；1 无实例；2 参数错误；3 转场忙；4 控制失败；5 超时。")
+		ExitApp, 0
+	}
+	If (Arg="--_apply-update" && Count=1) {
+		KblApplyUpdate()
+		ExitApp, 4
+	}
+	Try {
+		KblLife := KblLifeContext(A_ScriptFullPath)
+		If (Arg="--_resident" && Count=3) {
+			KblAcceptTicket(A_Args[2], A_Args[3])
+			KblPrepareIni()
+			Return
+		}
+		If (Count>1 || (Count && !RegExMatch(Arg,"i)^(--start|-r|--restart|-q|--quit|-s|--status)$")))
+			Throw Exception("无效参数；请用 --help 查看。", -1, 2)
+		Running := KblFindInstance(KblLife)
+		If (Arg="-s" || Arg="--status") {
+			If (Running) {
+				KblPrint("running pid=" Running.Pid)
+				ExitApp, 0
+			}
+			KblPrint("not running (no ready instance)")
+			ExitApp, 1
+		}
+		If (Arg="--start" && Running)
+			ExitApp, 0
+		Quit := Arg="-q" || Arg="--quit"
+		WantAdmin := !Quit && KblAdminSetting()
+		If (WantAdmin && !A_IsAdmin) {
+			If (Arg="-r" || Arg="--restart")
+				Throw Exception("配置要求管理员权限；请以同等级权限运行重启命令。", -1, 4)
+			RunWait, % "*RunAs " KblCommand(KblLife.Path, ArgsQuote(Arg)), %A_ScriptDir%, UseErrorLevel
+			If (ErrorLevel!="ERROR")
+				ExitApp, %ErrorLevel%
+			If (Arg!="")
+				Throw Exception("未能以管理员权限启动。", -1, 4)
+			MsgBox, 49, KBLAutoSwitch, 管理员启动未完成。是否以普通权限继续？`n管理员窗口中的输入法切换可能受限。
+			IfMsgBox, Cancel
+				ExitApp, 4
+		}
+		KblLife.Gate := KblAcquire(KblLife.Key ".transition", 0, 3)
+		If (Arg!="--start" || !KblFindInstance(KblLife)) {
+			KblStopInstance(KblLife)
+			If (!Quit)
+				KblStartResident(KblLife)
+		}
+		KblRelease(KblLife.Gate)
+		ExitApp, 0
+	} Catch Error {
+		Code := Error.Extra>=2 && Error.Extra<=5 ? Error.Extra : 4
+		KblPrint(Error.Message, 1)
+		ExitApp, %Code%
+	}
+}
+
+KblLifeContext(Path) {
+	Path := KblCanonicalPath(Path)
+	StringLower, Identity, Path
+	Key := "KBLAutoSwitch.Lifecycle." KblSha256(&Identity, StrLen(Identity)*2)
+	Message := DllCall("RegisterWindowMessageW", "WStr", Key ".Quit", "UInt")
+	If (!Message)
+		Throw Exception("无法注册实例控制消息。", -1, 4)
+	Return {Path:Path, Key:Key, Message:Message, StopMs:8000, StartMs:15000}
+}
+
+KblCanonicalPath(Path) {
+	File := DllCall("CreateFileW", "WStr", Path, "UInt", 0, "UInt", 7, "Ptr", 0, "UInt", 3, "UInt", 0, "Ptr", 0, "Ptr")
+	If (File!=-1) {
+		VarSetCapacity(Buf, 65536, 0)
+		Len := DllCall("GetFinalPathNameByHandleW", "Ptr", File, "Ptr", &Buf, "UInt", 32768, "UInt", 0, "UInt")
+		DllCall("CloseHandle", "Ptr", File)
+		If (Len>0 && Len<32768) {
+			Name := StrGet(&Buf, Len, "UTF-16")
+			If (SubStr(Name,1,8)="\\?\UNC\")
+				Return "\\" SubStr(Name,9)
+			If (SubStr(Name,1,4)="\\?\")
+				Return SubStr(Name,5)
+		}
+	}
+	Return Path
+}
+
+KblAcquire(Name, Ms:=0, BusyCode:=5) {
+	Lock := DllCall("CreateMutexW", "Ptr", 0, "Int", 0, "WStr", "Local\" Name, "Ptr")
+	If (!Lock)
+		Throw Exception("无法打开实例锁：" A_LastError, -1, 4)
+	Result := DllCall("WaitForSingleObject", "Ptr", Lock, "UInt", Ms, "UInt")
+	If (Result=0 || Result=0x80)
+		Return Lock
+	Error := A_LastError
+	DllCall("CloseHandle", "Ptr", Lock)
+	Throw Exception(Result=0x102 ? "实例转场忙或等待超时。" : "无法获取实例锁：" Error, -1, Result=0x102 ? BusyCode : 4)
+}
+
+KblRelease(Lock) {
+	DllCall("ReleaseMutex", "Ptr", Lock)
+	DllCall("CloseHandle", "Ptr", Lock)
+}
+
+KblFindInstance(Life, ExpectedPid:=0) {
+	Hwnd := 0
+	While (Hwnd := DllCall("FindWindowExW", "Ptr", 0, "Ptr", Hwnd, "WStr", "AutoHotkey", "Ptr", 0, "Ptr")) {
+		If !DllCall("GetPropW", "Ptr", Hwnd, "WStr", Life.Key, "Ptr")
+			Continue
+		DllCall("GetWindowThreadProcessId", "Ptr", Hwnd, "UInt*", Pid, "UInt")
+		If (Pid && (!ExpectedPid || Pid=ExpectedPid))
+			Return {Hwnd:Hwnd, Pid:Pid}
+	}
+	Return 0
+}
+
+KblStopInstance(Life) {
+	Old := KblFindInstance(Life)
+	If (IsObject(Old)) {
+		Proc := DllCall("OpenProcess", "UInt", 0x100000, "Int", 0, "UInt", Old.Pid, "Ptr")
+		If (!Proc && A_LastError!=87)
+			Throw Exception("无法打开旧实例 pid=" Old.Pid "，请核对权限。", -1, 4)
+		If (Proc) {
+			Try {
+				Check := KblFindInstance(Life, Old.Pid)
+				If (IsObject(Check)) {
+					Tick := DllCall("GetTickCount", "UInt")
+					OK := DllCall("PostMessageW", "Ptr", Check.Hwnd, "UInt", Life.Message, "UPtr", 1, "UPtr", Tick)
+					If (!OK && A_LastError!=1400)
+						Throw Exception("旧实例未接受退出请求：" A_LastError, -1, 4)
+				}
+				Status := DllCall("WaitForSingleObject", "Ptr", Proc, "UInt", Life.StopMs, "UInt")
+				If (Status!=0)
+					Throw Exception("旧实例未退出 pid=" Old.Pid, -1, Status=0x102 ? 5 : 4)
+			} Finally {
+				DllCall("CloseHandle", "Ptr", Proc)
+			}
+		}
+	}
+	; 特殊情况：进程正在退出而窗口已销毁，仍必须等常驻锁释放。
+	KblRelease(KblAcquire(Life.Key ".resident", Life.StopMs))
+}
+
+KblStartResident(Life) {
+	Token := KblNonce()
+	Event := DllCall("CreateEventW", "Ptr", 0, "Int", 1, "Int", 0, "WStr", "Local\" Life.Key ".start." Token, "Ptr")
+	If (!Event)
+		Throw Exception("无法创建启动就绪事件。", -1, 4)
+	Cancel := DllCall("CreateEventW", "Ptr", 0, "Int", 1, "Int", 0, "WStr", "Local\" Life.Key ".cancel." Token, "Ptr")
+	If (!Cancel) {
+		DllCall("CloseHandle", "Ptr", Event)
+		Throw Exception("无法创建启动取消事件。", -1, 4)
+	}
+	Proc := 0, Complete := 0
+	Try {
+		Cmd := KblCommand(Life.Path, "--_resident " Token " " KblPid())
+		SplitPath, % Life.Path,, Dir
+		Run, %Cmd%, %Dir%, UseErrorLevel, Pid
+		If (ErrorLevel="ERROR" || !Pid)
+			Throw Exception("无法启动新实例：" A_LastError, -1, 4)
+		Proc := DllCall("OpenProcess", "UInt", 0x100000, "Int", 0, "UInt", Pid, "Ptr")
+		If (!Proc)
+			Throw Exception("新实例在初始化前已退出。", -1, 4)
+		VarSetCapacity(Handles, A_PtrSize*2, 0)
+		NumPut(Event, Handles, 0, "Ptr"), NumPut(Proc, Handles, A_PtrSize, "Ptr")
+		Result := DllCall("WaitForMultipleObjects", "UInt", 2, "Ptr", &Handles, "Int", 0, "UInt", Life.StartMs, "UInt")
+		If (Result=0 && KblFindInstance(Life, Pid) && DllCall("WaitForSingleObject", "Ptr", Proc, "UInt", 0, "UInt")=0x102) {
+			Complete := 1
+			Return Pid
+		}
+		Throw Exception(Result=0x102 ? "新实例未在期限内报告就绪。" : "新实例初始化失败。", -1, Result=0x102 ? 5 : 4)
+	} Finally {
+		If (!Complete && Proc) {
+			DllCall("SetEvent", "Ptr", Cancel)
+			DllCall("WaitForSingleObject", "Ptr", Proc, "UInt", 600, "UInt")
+		}
+		If (Proc)
+			DllCall("CloseHandle", "Ptr", Proc)
+		DllCall("CloseHandle", "Ptr", Event), DllCall("CloseHandle", "Ptr", Cancel)
+	}
+}
+
+KblAcceptTicket(Token, Pid) {
+	global KblLife
+	If (!RegExMatch(Token,"i)^[a-f0-9]{32}$") || !RegExMatch(Pid,"^[1-9]\d{0,9}$"))
+		Throw Exception("无效启动凭证。", -1, 2)
+	KblLife.Event := DllCall("OpenEventW", "UInt", 2, "Int", 0, "WStr", "Local\" KblLife.Key ".start." Token, "Ptr")
+	KblLife.Cancel := DllCall("OpenEventW", "UInt", 0x100000, "Int", 0, "WStr", "Local\" KblLife.Key ".cancel." Token, "Ptr")
+	KblLife.Parent := DllCall("OpenProcess", "UInt", 0x100000, "Int", 0, "UInt", Pid, "Ptr")
+	If (!KblLife.Event || !KblStartupControllerAlive())
+		Throw Exception("启动控制端已退出或不存在。", -1, 4)
+	KblLife.Resident := KblAcquire(KblLife.Key ".resident", 0, 3)
+}
+
+KblStartupControllerAlive() {
+	global KblLife
+	Return KblLife.Parent && KblLife.Cancel && DllCall("WaitForSingleObject", "Ptr", KblLife.Parent, "UInt", 0, "UInt")=0x102
+		&& DllCall("WaitForSingleObject", "Ptr", KblLife.Cancel, "UInt", 0, "UInt")=0x102
+}
+
+KblPublishReady() {
+	global KblLife, KblReady
+	OnMessage(KblLife.Message, "KblOnQuit")
+	If (KblStartupControllerAlive() && DllCall("SetPropW", "Ptr", A_ScriptHwnd, "WStr", KblLife.Key, "Ptr", 1)) {
+		KblReady := 1
+		If (KblStartupControllerAlive() && DllCall("SetEvent", "Ptr", KblLife.Event)) {
+			DllCall("CloseHandle", "Ptr", KblLife.Parent), DllCall("CloseHandle", "Ptr", KblLife.Event)
+			DllCall("CloseHandle", "Ptr", KblLife.Cancel)
+			KblLife.Parent := 0, KblLife.Event := 0, KblLife.Cancel := 0
+			Return
+		}
+	}
+	ExitApp, 4
+}
+
+KblOnQuit(Action, SentAt, Msg, Hwnd) {
+	global KblLife
+	If (Hwnd=A_ScriptHwnd && Action=1 && ((DllCall("GetTickCount", "UInt")-SentAt) & 0xFFFFFFFF)<KblLife.StopMs)
+		ExitApp, 0
+	Return 0
+}
+
+KblRestartFromTray() {
+	global KblRestartAfter, KblUpdater
+	If (IsObject(KblUpdater) && KblUpdater.State="installing")
+		Return
+	If (ImeNow()<KblRestartAfter)
+		Return
+	KblRestartAfter := ImeNow()+3000
+	; 无参数与手动启动同义，也适用刚刚修改过的管理员设置。
+	Run, % KblCommand(A_ScriptFullPath), %A_ScriptDir%, UseErrorLevel
+	If (ErrorLevel="ERROR")
+		KblPrint("无法启动重启程序：" A_LastError, 1)
+}
+
+KblCommand(Path, Args:="") {
+	SplitPath, Path,,, Ext
+	Prefix := Ext="ahk" ? ArgsQuote(A_AhkPath) " /ErrorStdOut " : ""
+	Return Prefix ArgsQuote(Path) (Args="" ? "" : " " Args)
+}
+
+ArgsQuote(Value) {
+	Return Value="" ? "" : Chr(34) Value Chr(34)
+}
+
+KblPid() {
+	Return DllCall("GetCurrentProcessId", "UInt")
+}
+
+KblNonce() {
+	VarSetCapacity(Guid, 16, 0)
+	If DllCall("ole32\CoCreateGuid", "Ptr", &Guid, "Int")
+		Throw Exception("无法创建临时操作标识。")
+	Token := ""
+	Loop, 16
+		Token .= Format("{:02x}", NumGet(Guid,A_Index-1,"UChar"))
+	Return Token
+}
+
+KblSha256(Address, Bytes) {
+	Size := 32, VarSetCapacity(Digest, Size, 0)
+	If !DllCall("Crypt32\CryptHashCertificate2", "WStr", "SHA256", "UInt", 0, "Ptr", 0, "Ptr", Address, "UInt", Bytes, "Ptr", &Digest, "UInt*", Size)
+		Throw Exception("无法计算 SHA-256。")
+	Key := ""
+	Loop, %Size%
+		Key .= Format("{:02x}", NumGet(Digest, A_Index-1, "UChar"))
+	Return Key
+}
+
+KblPrint(Message, Error:=0) {
+	Try FileAppend, % Message "`n", % Error ? "**" : "*", UTF-8-RAW
+}
+
+KblUnhandled(Error) {
+	global KblReady
+	KblPrint("运行错误（第 " Error.Line " 行）：" Error.Message, 1)
+	If (!KblReady)
+		ExitApp, 4
+	Return 1
+}
+
+; 配置继续由 Windows Profile API 读取。可识别的旧编码转换为 UTF-16LE，原字节单独备份。
+KblReadFile(Path, ByRef Bytes, Limit) {
+	File := FileOpen(Path, "r", "CP0")
+	If (!IsObject(File))
+		Throw Exception("无法读取文件：" Path)
+	Try {
+		Len := File.Length
+		If (Len<1 || Len>Limit)
+			Throw Exception("文件大小无效：" Path)
+		VarSetCapacity(Bytes, Len+2, 0)
+		File.Pos := 0
+		If (File.RawRead(Bytes, Len)!=Len)
+			Throw Exception("文件没有读完整：" Path)
+		Return Len
+	} Finally {
+		File.Close()
+	}
+}
+
+KblDecodeBytes(Ptr, Len, Cp) {
+	Chars := DllCall("MultiByteToWideChar", "UInt", Cp, "UInt", 8, "Ptr", Ptr, "Int", Len, "Ptr", 0, "Int", 0, "Int")
+	If (!Chars)
+		Return ""
+	VarSetCapacity(Wide, (Chars+1)*2, 0)
+	If !DllCall("MultiByteToWideChar", "UInt", Cp, "UInt", 8, "Ptr", Ptr, "Int", Len, "Ptr", &Wide, "Int", Chars, "Int")
+		Return ""
+	If (Cp!=65001) {
+		VarSetCapacity(Check, Len+1, 0)
+		Used := 0
+		Count := DllCall("WideCharToMultiByte", "UInt", Cp, "UInt", 0x400, "Ptr", &Wide, "Int", Chars
+			, "Ptr", &Check, "Int", Len, "Ptr", 0, "Int*", Used, "Int")
+		If (Count!=Len || Used || DllCall("ntdll\RtlCompareMemory", "Ptr", Ptr, "Ptr", &Check, "UPtr", Len, "UPtr")!=Len)
+			Return ""
+	}
+	Text := StrGet(&Wide, Chars, "UTF-16")
+	Return StrLen(Text)=Chars ? Text : ""
+}
+
+KblIniLooksValid(Text, Legacy:=0) {
+	If (Text="" || RegExMatch(Text,"[\x00-\x08\x0B\x0C\x0E-\x1F]"))
+		Return 0
+	Sections := 0
+	Loop, Parse, Text, `n, `r
+	{
+		Line := Trim(A_LoopField, " `t")
+		If (Line="" || SubStr(Line,1,1)=";" || SubStr(Line,1,1)="#")
+			Continue
+		If RegExMatch(Line,"^\[[^\[\]\r\n]+\]\s*(?:;.*)?$")
+			Sections++
+		Else If (!Sections || !RegExMatch(Line,"^[^=\[\]]+="))
+			Return 0
+	}
+	Return Sections && (!Legacy || !RegExMatch(Text,"[^\x00-\x7F]")
+		|| RegExMatch(Text,"m)(*ANYCRLF)^[ \t]*\[(基本设置|热键设置|高级设置|信息变量|特殊热键|中文窗口|英文窗口)\]"))
+}
+
+KblIniDecode(Path) {
+	Len := KblReadFile(Path, Bytes, 1048576)
+	Hash := KblSha256(&Bytes, Len), Sig := NumGet(Bytes, 0, "UShort")
+	If (Sig=0xFEFF || Sig=0xFFFE) {
+		If (Len<6 || Mod(Len,2))
+			Throw Exception("Unicode INI 已截断；文件未被覆盖。")
+		Chars := (Len-2)//2
+		If (Sig=0xFFFE) {
+			Loop, %Chars% {
+				Offset := A_Index*2, Val := NumGet(Bytes, Offset, "UShort")
+				NumPut((Val>>8)|((Val&255)<<8), Bytes, Offset, "UShort")
+			}
+		}
+		Text := StrGet(&Bytes+2, Chars, "UTF-16")
+		If (StrLen(Text)=Chars && KblIniLooksValid(Text)
+			&& DllCall("WideCharToMultiByte", "UInt",65001, "UInt",0x80, "Ptr",&Bytes+2, "Int",Chars, "Ptr",0, "Int",0, "Ptr",0, "Ptr",0, "Int"))
+			Return {Text:Text, Hash:Hash, Wide:Sig=0xFEFF}
+	} Else If (Sig=0xBBEF && NumGet(Bytes, 2, "UChar")=0xBF) {
+		Text := KblDecodeBytes(&Bytes+3, Len-3, 65001)
+		If KblIniLooksValid(Text)
+			Return {Text:Text, Hash:Hash, Wide:0}
+		; 有 BOM 的损坏文件不能回退到 ANSI，否则可能把 PR 产生的混合字节写死。
+	} Else {
+		Cp := DllCall("GetACP", "UInt"), Choices := Cp!=936 && Cp!=65001 ? [65001,936,Cp] : [65001,936]
+		Selected := ""
+		For _, CodePage in Choices {
+			Text := KblDecodeBytes(&Bytes, Len, CodePage)
+			If !KblIniLooksValid(Text, 1)
+				Continue
+			If (Selected!="" && !(Selected==Text))
+				Throw Exception("INI 编码有多种解释；文件未被覆盖。")
+			Selected := Text
+		}
+		If (Selected!="")
+			Return {Text:Selected, Hash:Hash, Wide:0}
+	}
+	Throw Exception("INI 无法可靠解码或结构无效；文件未被覆盖。请检查 KBLAutoSwitch.ini 的编码。")
+}
+
+KblAdminSetting() {
+	global INI
+	If (!FileExist(INI))
+		Return 1
+	Data := KblIniDecode(INI)
+	If (Data.Wide) {
+		IniRead, Setting, %INI%, 基本设置, 管理员启动, 1
+		Return Setting=1
+	}
+	InBasic := 0
+	Loop, Parse, % Data.Text, `n, `r
+	{
+		Line := Trim(A_LoopField, " `t")
+		If (SubStr(Line,1,1)="[")
+			InBasic := RegExMatch(Line,"^\[基本设置\]")
+		Else If (InBasic && RegExMatch(Line,"^管理员启动[ \t]*=[ \t]*""?([01])""?[ \t]*$", Value))
+			Return Value1=1
+	}
+	Return 1
+}
+
+KblIniFingerprint(Path) {
+	If !FileExist(Path)
+		Return "missing"
+	Len := KblReadFile(Path, Bytes, 1048576)
+	Return KblSha256(&Bytes, Len)
+}
+
+KblWriteWideIni(Path, Text) {
+	File := FileOpen(Path, "w", "UTF-16")
+	If (!IsObject(File))
+		Throw Exception("无法创建临时配置文件。")
+	Try {
+		If (File.Write(Text)!=StrLen(Text)*2)
+			Throw Exception("临时配置未写完整。")
+	} Finally {
+		File.Close()
+	}
+}
+
+KblPrepareIni() {
+	global INI, KblLoadedIniStamp
+	Stamp := KblIniFingerprint(INI)
+	If (Stamp="missing") {
+		KblReplaceIniText(KblDefaultIni(), Stamp, "")
+	} Else {
+		Data := KblIniDecode(INI)
+		If (!Data.Wide)
+			KblReplaceIniText(Data.Text, Data.Hash, "encoding")
+	}
+	KblLoadedIniStamp := KblIniFingerprint(INI)
+}
+
+KblReplaceIniText(Text, Stamp, Reason) {
+	global INI
+	Stage := {Path:INI ".tmp." KblNonce(), Stamp:Stamp}
+	Try {
+		KblWriteWideIni(Stage.Path, Text)
+		Bak := ""
+		If (Reason!="" && Stamp!="missing") {
+			Bak := INI "." Reason "." A_Now "-" SubStr(KblNonce(),1,8) ".bak"
+			FileCopy, %INI%, %Bak%
+			If (ErrorLevel || KblIniFingerprint(Bak)!=Stamp)
+				Throw Exception("原配置备份未通过验证。")
+		}
+		KblCommitIni(Stage)
+		Return Bak
+	} Finally {
+		KblDiscardIni(Stage)
+	}
+}
+
+KblBeginIni() {
+	global INI, KblLoadedIniStamp
+	Stage := {Path:INI ".tmp." KblNonce(), Stamp:KblLoadedIniStamp}
+	If (KblIniFingerprint(INI)!=Stage.Stamp)
+		Throw Exception("配置已由其他程序修改。请等待自动重载后重试。")
+	Try {
+		FileCopy, %INI%, % Stage.Path
+		If (ErrorLevel || KblIniFingerprint(Stage.Path)!=Stage.Stamp)
+			Throw Exception("无法安全复制当前配置。")
+		Return Stage
+	} Catch Error {
+		KblDiscardIni(Stage)
+		Throw Error
+	}
+}
+
+KblWriteIni(Path, Section, Value, Key:="") {
+	If (Key="") {
+		Lines := ""
+		Loop, Parse, Value, `n, `r
+		{
+			Line := Trim(A_LoopField," `t")
+			If (Line!="")
+				Lines .= (InStr(Line,"=") ? Line : Line "=" Line) "`n"
+		}
+		IniWrite, % Trim(Lines,"`n"), %Path%, %Section%
+	}
+	Else
+		IniWrite, %Value%, %Path%, %Section%, %Key%
+	If (ErrorLevel)
+		Throw Exception("保存配置失败：" Section (Key="" ? "" : "/" Key))
+}
+
+KblCommitIni(Stage) {
+	global INI
+	DllCall("WritePrivateProfileStringW", "Ptr",0, "Ptr",0, "Ptr",0, "WStr",Stage.Path)
+	Data := KblIniDecode(Stage.Path)
+	If (!Data.Wide || KblIniFingerprint(INI)!=Stage.Stamp)
+		Throw Exception("配置在保存期间变化，或临时配置验证失败。")
+	Flags := Stage.Stamp="missing" ? 8 : 9
+	If !DllCall("MoveFileExW", "WStr", Stage.Path, "WStr", INI, "UInt", Flags)
+		Throw Exception("配置替换失败：" A_LastError)
+	DllCall("WritePrivateProfileStringW", "Ptr",0, "Ptr",0, "Ptr",0, "WStr",INI)
+	Return Data.Hash
+}
+
+KblDiscardIni(Stage) {
+	If (IsObject(Stage) && FileExist(Stage.Path))
+		Try FileDelete, % Stage.Path
+}
+
+KblMonitorConfig() {
+	global INI, KblLoadedIniStamp, KblRejectedIniStamp, SystemUsesLightTheme, KblUpdater
+	If (IsObject(KblUpdater) && KblUpdater.State="installing")
+		Return
+	Try {
+		Stamp := KblIniFingerprint(INI)
+		Theme := ""
+		Try RegRead, Theme, HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize, SystemUsesLightTheme
+		If (Stamp=KblLoadedIniStamp && Theme=SystemUsesLightTheme)
+			Return
+		If (Stamp=KblRejectedIniStamp && Theme=SystemUsesLightTheme)
+			Return
+		Try {
+			If (Stamp!="missing")
+				KblIniDecode(INI)
+		} Catch {
+			KblRejectedIniStamp := Stamp
+			Return
+		}
+		KblRestartFromTray()
+	} Catch {
+		; 配置暂不可读时继续使用已加载的设置，下次轮询再检查。
+		Return
+	}
+}
+
+KblAutostart() {
+	global Auto_Launch
+	SplitPath, A_ScriptName,,,, Name
+	Entry := "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
+	RegRead, Old, %Entry%, %Name%
+	Target := KblCommand(A_ScriptFullPath, "--start")
+	If (Old=Target)
+		Owned := 1
+	Else If (A_IsCompiled && (Trim(Old,Chr(34))=A_ScriptFullPath || Old=ArgsQuote(A_ScriptFullPath) " --start"))
+		Owned := 1
+	Else
+		Owned := 0
+	; 同名的另一份安装不属于当前实例，不能替它修改自启。
+	If (Old!="" && !Owned)
+		Return
+	If (Auto_Launch=1 && Old!=Target)
+		RegWrite, REG_SZ, %Entry%, %Name%, %Target%
+	Else If (Auto_Launch=0 && Owned)
+		RegDelete, %Entry%, %Name%
+}
+
+KblDefaultIni() {
+	Text =
+(Join`r`n `% `
+[基本设置]
+开机自启=0
+管理员启动=1
+自动切换=1
+默认输入法=1
+切换提示=4
+切换提示时间=1500
+切换提示文字大小=15,30
+切换提示透明度=235,180
+切换提示偏移=0,0
+切换提示固定位置=50,30
+托盘图标显示=1
+托盘图标显示输入法=1
+托盘图标双击=2
+鼠标指针显示输入法=1
+鼠标指针对应分辨率=0
+[热键屏蔽窗口列表]
+[切换屏蔽窗口列表]
+[切换提示屏蔽窗口列表]
+窗口切换=ahk_class MultitaskingViewFrame
+[二次切换屏蔽窗口列表]
+TC新建文件夹=ahk_class TCOMBOINPUT
+TC搜索=ahk_class TFindFile
+TC快搜=ahk_class TQUICKSEARCH
+[焦点控件切换窗口列表]
+Xshell=ahk_exe Xshell.exe
+Steam=ahk_exe Steam.exe
+有道词典=ahk_exe YoudaoDict.exe
+[热键设置]
+添加至中文窗口=
+添加至英文(中文)窗口=
+添加至英文输入法窗口=
+移除从中英文窗口=
+切换中文=
+切换英文(中文)=
+切换英文输入法=
+切换中英文(中文)=
+切换中英文输入法=
+显示当前输入法=
+重置当前输入法=
+停止自动切换=
+获取输入法IME代码=
+[特殊热键]
+左Shift=1
+右Shift=2
+左Ctrl=0
+右Ctrl=0
+左Alt=0
+右Alt=0
+[高级设置]
+内部关联=..\RunAny\RunAnyConfig.ini
+快捷键兼容=1
+左键点击输入位置显示输入法状态=1|全局窗口
+左键弹起后提示输入法状态生效窗口=Code.exe
+定时重置输入法=60|编辑器
+切换重置大小写=1
+上屏字符内容=2|1
+提示颜色=333434|dfe3e3|02ecfb|ff0000
+托盘提示内容=KBLAutoSwitch（%权限%）`n%启动时间%`n版本：%版本%`n最新版本：%最新版本%`n自动切换统计：%自动切换次数%
+自动检查更新=30
+[自定义窗口组]
+1=全局窗口=0=AllGlobalWin=全局窗口组
+2=编辑器=2=sublime_text.exe|Code.exe=编辑器窗口组
+3=不重置大小写组=1=RunAny_SearchBar ahk_exe RunAny.exe=切换窗口不重置大小写
+4=TC=2=ahk_exe TOTALCMD.exe|TotalCMD64.exe=TC
+[自定义操作]
+1=2=s-; |# =1=ahk、py注释切换中文
+2=2=k-~Enter|~Esc=6=回车、Esc切换英文
+3=4=k-~F2|~F7|~^s=1=TC切换中文
+4=4=k-~Enter|~Esc=6=TC回车或ESC重置输入法
+[中文窗口]
+win搜索栏=ahk_exe SearchApp.exe
+OneNote for Windows 10=uwp  OneNote for Windows 10
+[英文窗口]
+win桌面=ahk_class WorkerW ahk_exe explorer.exe
+win桌面=ahk_class Progman ahk_exe explorer.exe
+文件资源管理器=ahk_class CabinetWClass ahk_exe explorer.exe
+cmd=ahk_exe cmd.exe
+任务管理器=ahk_exe taskmgr.exe
+[英文输入法窗口]
+死亡细胞=ahk_exe deadcells.exe
+闹钟和时钟=uwp 闹钟和时钟
+[信息变量]
+最近检查更新日期=2000-01-01 00:00:00
+)
+	Return Text "`r`n"
+}
+
+; 只查询维护仓库的正式 Release。网络工作在子进程中，不阻塞热键和状态轮询。
+KblInitUpdater() {
+	global INI, KblUpdater, KblReleases, KblWiki, KblRepo, 最新版本
+	KblRepo := "https://github.com/HaleShaw/KBLAutoSwitch", KblReleases := KblRepo "/releases", KblWiki := KblRepo "/wiki"
+	Kind := !A_IsCompiled ? "KBLAutoSwitch.ahk" : (A_PtrSize=8 ? "KBLAutoSwitch-x64.exe" : "KBLAutoSwitch-x86.exe")
+	IniRead, Tag, %INI%, 信息变量, 最近发布版本, %A_Space%
+	IniRead, Date, %INI%, 信息变量, 最近发布日期, %A_Space%
+	Valid := KblParseVersion(Tag,1) && RegExMatch(Date,"^\d{4}-\d{2}-\d{2}$")
+	KblUpdater := {State:"idle", Kind:Kind, Job:0, View:0, NextCheck:0, CacheTag:Valid ? Tag : "", CacheDate:Valid ? Date : ""}
+	最新版本 := Valid ? Tag : "尚未检查"
+}
+
+KblParseVersion(Value, Tag:=0) {
+	If (Tag && SubStr(Value,1,1)!="v")
+		Return 0
+	Value := Tag ? SubStr(Value,2) : Value
+	If !RegExMatch(Value,"^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", Match)
+		Return 0
+	Return [Match1+0,Match2+0,Match3+0]
+}
+
+KblIsNewer(Tag, Current) {
+	Left := KblParseVersion(Tag,1), Right := KblParseVersion(Current)
+	If (!IsObject(Left) || !IsObject(Right))
+		Return 0
+	Loop, 3
+		If (Left[A_Index]!=Right[A_Index])
+			Return Left[A_Index]>Right[A_Index]
+	Return 0
+}
+
+KblUpdateAuto() {
+	global AutoCheckUpdate, LatestCheckDateTime, KblUpdater, KblReady
+	If (!KblReady || AutoCheckUpdate<=0 || KblUpdater.View || IsObject(KblUpdater.Job) || ImeNow()<KblUpdater.NextCheck)
+		Return
+	Since := A_Now
+	Last := RegExReplace(LatestCheckDateTime,"[^0-9]")
+	If RegExMatch(Last,"^\d{14}$") {
+		EnvSub, Since, %Last%, Days
+		If (Since!="" && Since>=0 && Since<AutoCheckUpdate)
+			Return
+	}
+	KblRunUpdateJob("check")
+}
+
+KblSaveRelease(Tag, Date) {
+	global KblLoadedIniStamp, LatestCheckDateTime, KblUpdater, 最新版本
+	KblUpdater.CacheTag := Tag, KblUpdater.CacheDate := Date, 最新版本 := Tag
+	FormatTime, Stamp,, yyyy-MM-dd HH:mm:ss
+	Critical, 30
+	Stage := 0
+	Try {
+		Stage := KblBeginIni()
+		KblWriteIni(Stage.Path,"信息变量",Stamp,"最近检查更新日期")
+		KblWriteIni(Stage.Path,"信息变量",Tag,"最近发布版本")
+		KblWriteIni(Stage.Path,"信息变量",Date,"最近发布日期")
+		KblLoadedIniStamp := KblCommitIni(Stage)
+		LatestCheckDateTime := Stamp
+	} Catch {
+		; 缓存写入失败不影响本次检查结果。
+	} Finally {
+		KblDiscardIni(Stage)
+	}
+	SetTimer, Label_Change_TrayTip, -100
+}
+
+KblTempDir(Parent, Prefix) {
+	Dir := Parent "\" Prefix KblNonce()
+	If !DllCall("CreateDirectoryW", "WStr", Dir, "Ptr", 0, "Int")
+		Throw Exception("无法创建更新暂存目录：" A_LastError)
+	Return Dir
+}
+
+KblDropJob(Job) {
+	If !IsObject(Job)
+		Return
+	If (Job.Handle) {
+		; 只清理本次启动并持有句柄的后台下载进程，不按名称结束进程。
+		If (DllCall("WaitForSingleObject","Ptr",Job.Handle,"UInt",0,"UInt")=0x102) {
+			DllCall("TerminateProcess","Ptr",Job.Handle,"UInt",1)
+			DllCall("WaitForSingleObject","Ptr",Job.Handle,"UInt",200,"UInt")
+		}
+		DllCall("CloseHandle","Ptr",Job.Handle), Job.Handle := 0
+	}
+	If (Job.Dir!="") {
+		For _, Name in ["request.txt","result.tmp","result.txt","asset.part"]
+			Try FileDelete, % Job.Dir "\" Name
+		Try FileRemoveDir, % Job.Dir
+	}
+}
+
+KblRunUpdateJob(Mode) {
+	global KblUpdater
+	If (IsObject(KblUpdater.Job) || KblUpdater.State="installing")
+		Return
+	Job := {Mode:Mode, Started:ImeNow(), Handle:0, Dir:""}
+	KblUpdater.NextCheck := ImeNow()+3600000
+	Try {
+		Job.Dir := KblTempDir(A_Temp,"KBLAutoSwitch-job-")
+		If (Mode="download") {
+			Release := KblUpdater.Release
+			If (!IsObject(Release) || !KblReleaseDownloadable(Release))
+				Throw Exception("没有可验证的兼容文件。")
+			KblWriteText(Job.Dir "\request.txt", Release.Tag "`r`n" Release.Size "`r`n" Release.Digest "`r`n" Release.Sum)
+		}
+		PS := "$Mode = " KblPsLiteral(Mode) "`r`n$JobDir = " KblPsLiteral(Job.Dir) "`r`n$Kind = " KblPsLiteral(KblUpdater.Kind) "`r`n" KblNetworkWorker()
+		Exe := A_WinDir "\System32\WindowsPowerShell\v1.0\powershell.exe"
+		Cmd := ArgsQuote(Exe) " -NoLogo -NoProfile -NonInteractive -EncodedCommand " KblBase64(PS)
+		If (StrLen(Cmd)>30000)
+			Throw Exception("网络任务命令过长。")
+		Job.Handle := KblStartNetworkProcess(Exe, Cmd)
+		KblUpdater.Job := Job
+		KblUpdater.State := Mode="check" ? "checking" : "downloading"
+		SetTimer, KblUpdatePollLabel, 200
+		KblRenderUpdate()
+	} Catch Error {
+		KblDropJob(Job)
+		KblUpdateError(Error.Message, Mode)
+	}
+}
+
+KblStartNetworkProcess(Exe, Command) {
+	; AHK v1 的 Run 不能可靠启动 16 KiB 以上的命令。直接取得本次子进程句柄，取消时无需根据 PID 查找。
+	Chars := StrLen(Command)+1
+	VarSetCapacity(CommandLine, Chars*2, 0)
+	StrPut(Command, &CommandLine, Chars, "UTF-16")
+	Size := A_PtrSize=8 ? 104 : 68
+	VarSetCapacity(Startup, Size, 0), NumPut(Size, Startup, 0, "UInt")
+	VarSetCapacity(Process, 2*A_PtrSize+8, 0)
+	If !DllCall("CreateProcessW", "WStr", Exe, "Ptr", &CommandLine, "Ptr",0, "Ptr",0, "Int",0
+		, "UInt",0x08000000, "Ptr",0, "WStr",A_ScriptDir, "Ptr",&Startup, "Ptr",&Process)
+		Throw Exception("无法启动 Windows PowerShell 网络任务（Windows 错误 " A_LastError "）。")
+	DllCall("CloseHandle", "Ptr", NumGet(Process,A_PtrSize,"Ptr"))
+	Return NumGet(Process,0,"Ptr")
+}
+
+KblPsLiteral(Value) {
+	Return "'" StrReplace(Value,"'","''") "'"
+}
+
+KblBase64(Text) {
+	Size := 0, Flags := 0x40000001
+	If !DllCall("Crypt32\CryptBinaryToStringW","Ptr",&Text,"UInt",StrLen(Text)*2,"UInt",Flags,"Ptr",0,"UInt*",Size)
+		Throw Exception("无法创建网络任务参数。")
+	VarSetCapacity(Result, Size*2, 0)
+	If !DllCall("Crypt32\CryptBinaryToStringW","Ptr",&Text,"UInt",StrLen(Text)*2,"UInt",Flags,"Ptr",&Result,"UInt*",Size)
+		Throw Exception("无法编码网络任务参数。")
+	Return StrGet(&Result,"UTF-16")
+}
+
+KblWriteText(Path, Text) {
+	File := FileOpen(Path,"w","UTF-8-RAW")
+	If (!IsObject(File))
+		Throw Exception("无法写入更新暂存文件。")
+	Try {
+		If (File.Write(Text)!=StrPut(Text,"UTF-8")-1)
+			Throw Exception("更新暂存文件未写完整。")
+	} Finally {
+		File.Close()
+	}
+}
+
+KblUpdatePoll() {
+	global KblUpdater
+	Job := KblUpdater.Job
+	If !IsObject(Job) {
+		SetTimer, KblUpdatePollLabel, Off
+		Return
+	}
+	If (DllCall("WaitForSingleObject","Ptr",Job.Handle,"UInt",0,"UInt")=0x102) {
+		If (ImeNow()-Job.Started>(Job.Mode="check" ? 28000 : 180000)) {
+			KblUpdater.Job := 0
+			KblDropJob(Job)
+			KblUpdateError("网络任务超时。", Job.Mode)
+		} Else If (Job.Mode="download")
+			KblRenderProgress(Job)
+		Return
+	}
+	DllCall("CloseHandle","Ptr",Job.Handle), Job.Handle := 0, KblUpdater.Job := 0
+	SetTimer, KblUpdatePollLabel, Off
+	Preserve := 0
+	Try {
+		Len := KblReadFile(Job.Dir "\result.txt", Bytes, 4096)
+		Raw := KblDecodeBytes(&Bytes,Len,65001)
+		Lines := StrSplit(Trim(Raw,"`r`n"), "`n", "`r")
+		If (Lines[1]="error" && Lines.Length()=2)
+			Throw Exception(KblNetworkErrorMessage(Lines[2]))
+		If (Job.Mode="check")
+			KblAcceptRelease(Lines)
+		Else If (Lines[1]="verified" && Lines.Length()=2) {
+			Release := KblUpdater.Release
+			If (Release.Digest!="-" && !(Release.Digest==Lines[2]))
+				Throw Exception("下载校验值与发布记录不符。")
+			KblValidateAsset(Job.Dir "\asset.part", KblUpdater.Kind, Release.Tag, Release.Size, Lines[2])
+			KblUpdater.State := "verified", KblUpdater.Verified := {Job:Job, Hash:Lines[2]}, Preserve := 1
+		} Else
+			Throw Exception("下载任务未返回有效校验结果。")
+	} Catch Error {
+		KblUpdateError(Error.Message, Job.Mode)
+	} Finally {
+		If (!Preserve)
+			KblDropJob(Job)
+	}
+	KblRenderUpdate()
+}
+
+KblNetworkErrorMessage(Code) {
+	Messages := {"rate-limit":"GitHub 拒绝请求或触发限流，请稍后重试。", "network":"无法连接 GitHub，请检查网络或系统代理。"
+		, "timeout":"访问 GitHub 超时。", "sha256-mismatch":"下载文件的 SHA-256 与发布记录不符。"
+		, "size-mismatch":"下载大小与发布记录不符。", "invalid-sha256-list":"找不到唯一可用的发布校验值。"
+		, "invalid-release-tag":"发布标签不符合 v主.次.补丁 规范。", "invalid-response":"GitHub 响应不可解析。"}
+	Return Messages.HasKey(Code) ? Messages[Code] : "更新任务失败（" (RegExMatch(Code,"^[A-Za-z0-9-]{1,45}$") ? Code : "格式错误") "）。"
+}
+
+KblAcceptRelease(Lines) {
+	global KblUpdater, APPVersion
+	If (Lines[1]="none" && Lines.Length()=1) {
+		KblUpdater.State := "none", KblUpdater.Release := 0
+		Return
+	}
+	If (Lines[1]!="release" || Lines.Length()!=7 || !KblParseVersion(Lines[2],1) || !RegExMatch(Lines[3],"^\d{4}-\d{2}-\d{2}$")
+		|| (Lines[4]!="-" && !(Lines[4]==KblUpdater.Kind)) || !RegExMatch(Lines[5],"^\d{1,8}$") || Lines[5]>33554432
+		|| !RegExMatch(Lines[6],"^(-|[a-f0-9]{64})$") || !RegExMatch(Lines[7],"^[01]$"))
+		Throw Exception("发布元数据格式无效。")
+	KblUpdater.Release := {Tag:Lines[2], Date:Lines[3], Name:Lines[4], Size:Lines[5]+0, Digest:Lines[6], Sum:Lines[7]}
+	KblUpdater.State := KblIsNewer(Lines[2],APPVersion) ? "available" : "current"
+	KblSaveRelease(Lines[2], Lines[3])
+	If (!KblUpdater.View && KblUpdater.State="available")
+		TrayTip, KBLAutoSwitch, % "发现新版本 " Lines[2] "。请从托盘菜单检查更新。", 8, 1
+}
+
+KblReleaseDownloadable(Release) {
+	Return IsObject(Release) && Release.Name!="-" && Release.Size>0 && (Release.Digest!="-" || Release.Sum=1)
+}
+
+KblUpdateError(Message, Mode) {
+	global KblUpdater
+	KblUpdater.State := "error", KblUpdater.Error := Message, KblUpdater.Retry := Mode
+	KblRenderUpdate()
+}
+
+KblValidateAsset(Path, Kind, Tag, Length, Hash) {
+	Len := KblReadFile(Path, Bytes, 33554432)
+	If (Len!=Length || !RegExMatch(Hash,"^[a-f0-9]{64}$") || !(KblSha256(&Bytes, Len)==Hash))
+		Throw Exception("暂存文件大小或 SHA-256 校验失败。")
+	V := KblParseVersion(Tag,1)
+	If (!IsObject(V))
+		Throw Exception("发布版本无效。")
+	If (Kind="KBLAutoSwitch.ahk") {
+		If (Len<64 || NumGet(Bytes,0,"UShort")!=0xBBEF || NumGet(Bytes,2,"UChar")!=0xBF)
+			Throw Exception("脚本不是 UTF-8 BOM 格式。")
+		Text := KblDecodeBytes(&Bytes+3,Len-3,65001)
+		If (!RegExMatch(Text,"m)(*ANYCRLF)^#Requires AutoHotkey v1\.") || !RegExMatch(Text,"m)(*ANYCRLF)^[ \t]*global APPVersion[ \t]*:=[ \t]*""([0-9.]+)""", Match) || !(("v" Match1)==Tag))
+			Throw Exception("脚本格式或版本与发布记录不符。")
+	} Else {
+		Expected := Kind="KBLAutoSwitch-x64.exe" ? 0x8664 : Kind="KBLAutoSwitch-x86.exe" ? 0x14c : 0
+		PE := Len>=64 ? NumGet(Bytes,0x3c,"UInt") : 0
+		If (!Expected || !PE || PE>Len-26 || NumGet(Bytes,0,"UShort")!=0x5A4D || NumGet(Bytes,PE,"UInt")!=0x4550
+			|| NumGet(Bytes,PE+4,"UShort")!=Expected || !(NumGet(Bytes,PE+22,"UShort") & 2) || (NumGet(Bytes,PE+22,"UShort") & 0x2000))
+			Throw Exception("发布文件不是相同位数的 Windows 可执行程序。")
+		FileGetVersion, Actual, %Path%
+		If (!(Actual==(SubStr(Tag,2) ".0")))
+			Throw Exception("可执行文件的版本资源与发布标签不符。")
+	}
+}
+
+; 关于和更新均使用原生窗口，不依赖 WebView2。
+KblShowAbout() {
+	global APPVersion, KblUpdater, KblRepo, KblWiki, FontType
+	Gui, KblAbout:Destroy
+	Gui, KblAbout:New, +AlwaysOnTop +ToolWindow, 关于 KBLAutoSwitch
+	Gui, KblAbout:Margin, 24, 16
+	Gui, KblAbout:Font, s18 w600, %FontType%
+	Gui, KblAbout:Add, Text, w396, KBLAutoSwitch
+	Gui, KblAbout:Font, s10 w400 c444444, %FontType%
+	Gui, KblAbout:Add, Text, w396, 按窗口规则切换输入法，并提示当前的中英文状态。
+	Gui, KblAbout:Add, Text, w396 y+14, % "当前版本    " APPVersion
+	Shown := KblUpdater.State="none" ? "暂无正式发布" : (KblUpdater.CacheTag="" ? "尚未检查" : KblUpdater.CacheTag "（" KblUpdater.CacheDate "）")
+	Gui, KblAbout:Add, Text, w396, % "最新发布    " Shown
+	Gui, KblAbout:Add, Text, w396, 原作者       tong`n维护          HaleShaw
+	Gui, KblAbout:Add, Link, w396, % "项目仓库    <a href=""" KblRepo """>HaleShaw/KBLAutoSwitch</a>"
+	Gui, KblAbout:Add, Text, 0x10 w396 h2 y+14
+	Gui, KblAbout:Add, Link, w396 y+12, % "<a href=""" KblWiki """>帮助文档</a>"
+	Gui, KblAbout:Show
+}
+
+KblOpenUpdate() {
+	global APPVersion, KblUpdater, KblReleases, FontType
+	If (!KblUpdater.View) {
+		Gui, KblUpdate:New, +AlwaysOnTop +ToolWindow, KBLAutoSwitch 检查更新
+		Gui, KblUpdate:Margin, 22, 15
+		Gui, KblUpdate:Font, s16 w600, %FontType%
+		Gui, KblUpdate:Add, Text, w440 hwndH1, 检查更新
+		Gui, KblUpdate:Font, s10 w400 c444444, %FontType%
+		Gui, KblUpdate:Add, Text, w440 h62 hwndH2, % "当前版本 " APPVersion
+		Gui, KblUpdate:Add, Progress, w440 h9 Range0-100 hwndH3, 0
+		Gui, KblUpdate:Add, Text, w440 h25 hwndH4
+		Gui, KblUpdate:Add, Link, w440 h24, % "<a href=""" KblReleases """>查看发布页与更新说明</a>"
+		Gui, KblUpdate:Add, Button, w186 h32 gKblUpdatePrimary hwndH5 Default, 检查更新
+		Gui, KblUpdate:Add, Button, x+10 w100 h32 gKblUpdateClose hwndH6, 关闭
+		KblUpdater.View := {Title:H1, Details:H2, Bar:H3, Progress:H4, Primary:H5, Close:H6}
+	}
+	If (KblUpdater.State="idle" || KblUpdater.State="none" || KblUpdater.State="current" || (KblUpdater.State="error" && KblUpdater.Retry="check"))
+		KblRunUpdateJob("check")
+	KblRenderUpdate()
+	Gui, KblUpdate:Show
+}
+
+KblRenderUpdate() {
+	global KblUpdater, APPVersion
+	V := KblUpdater.View
+	If !IsObject(V)
+		Return
+	State := KblUpdater.State, Release := KblUpdater.Release, Enabled := 1, Button := "重新检查"
+	Extra := "", Title := "检查更新"
+	Switch State {
+		Case "checking": Title := "正在检查", Extra := "正在读取 GitHub Releases…", Button := "请稍候", Enabled := 0
+		Case "none": Title := "暂无正式发布", Extra := "维护仓库还没有可用的正式 Release。"
+		Case "current": Title := "无需更新", Extra := "最新发布：" Release.Tag "（" Release.Date "）"
+		Case "available", "downloading", "verified", "installing":
+			Extra := "最新发布：" Release.Tag "（" Release.Date "）"
+			If (State="available") {
+				Title := "有可用更新"
+				If KblReleaseDownloadable(Release)
+					Extra .= "`n可下载 " Release.Name " · " KblBytesLabel(Release.Size), Button := "下载更新"
+				Else
+					Extra .= "`n没有匹配且可校验的发布资产，请查看发布页。"
+			} Else If (State="downloading")
+				Title := "正在下载", Button := "正在校验或下载", Enabled := 0
+			Else If (State="verified")
+				Title := "下载已校验", Extra .= "`n确认后备份旧版本与配置，并安装重启。", Button := "安装并重启"
+			Else
+				Title := "正在交接实例", Extra .= "`n安装程序将关闭当前窗口。", Button := "请稍候", Enabled := 0
+		Case "error": Title := "更新未完成", Extra := KblUpdater.Error, Button := "重试"
+	}
+	GuiControl, KblUpdate:, % V.Title, %Title%
+	GuiControl, KblUpdate:, % V.Details, % "当前版本：" APPVersion "`n" Extra
+	GuiControl, KblUpdate:, % V.Primary, %Button%
+	GuiControl, % "KblUpdate:" (Enabled ? "Enable" : "Disable"), % V.Primary
+	GuiControl, KblUpdate:, % V.Close, % (State="downloading" || State="checking") ? "取消" : "关闭"
+	If (State="downloading")
+		KblRenderProgress(KblUpdater.Job)
+	Else {
+		GuiControl, KblUpdate:, % V.Bar, % (State="verified" || State="installing") ? 100 : 0
+		GuiControl, KblUpdate:, % V.Progress, % State="verified" ? "大小、版本和 SHA-256 校验通过。" : ""
+	}
+}
+
+KblRenderProgress(Job) {
+	global KblUpdater
+	V := KblUpdater.View, Total := KblUpdater.Release.Size
+	If (!IsObject(V) || !IsObject(Job) || Total<=0)
+		Return
+	FileGetSize, Done, % Job.Dir "\asset.part"
+	Elapsed := Max(0.2,(ImeNow()-Job.Started)/1000), Speed := Done/Elapsed
+	Percent := Min(100,Floor(Done*100/Total))
+	Remaining := Speed>0 ? Ceil(Max(0,Total-Done)/Speed) " 秒" : "—"
+	Info := KblBytesLabel(Done) " / " KblBytesLabel(Total) "   " Percent "%   " KblBytesLabel(Speed) "/s   已用 " Floor(Elapsed) " 秒 · 剩余 " Remaining
+	GuiControl, KblUpdate:, % V.Bar, %Percent%
+	GuiControl, KblUpdate:, % V.Progress, %Info%
+}
+
+KblBytesLabel(Size) {
+	Return Size>=1048576 ? Format("{:.1f} MB",Size/1048576) : Format("{:.1f} KB",Size/1024)
+}
+
+KblUpdatePollLabel:
+	KblUpdatePoll()
+Return
+
+KblUpdatePrimary:
+	If (KblUpdater.State="available" && KblReleaseDownloadable(KblUpdater.Release))
+		KblRunUpdateJob("download")
+	Else If (KblUpdater.State="verified")
+		KblInstallConfirmed()
+	Else If (KblUpdater.State="error")
+		KblRunUpdateJob(KblUpdater.Retry)
+	Else
+		KblRunUpdateJob("check")
+Return
+
+KblUpdateGuiEscape:
+KblUpdateGuiClose:
+KblUpdateClose:
+	If (KblUpdater.State="installing")
+		Return
+	If IsObject(KblUpdater.Job) {
+		Job := KblUpdater.Job, KblUpdater.Job := 0
+		SetTimer, KblUpdatePollLabel, Off
+		KblDropJob(Job)
+		KblUpdater.State := Job.Mode="download" ? "available" : "idle"
+	}
+	If IsObject(KblUpdater.Verified) {
+		KblDropJob(KblUpdater.Verified.Job), KblUpdater.Verified := 0
+		KblUpdater.State := "available"
+	}
+	Gui, KblUpdate:Destroy
+	KblUpdater.View := 0
+Return
+
+KblAboutGuiEscape:
+KblAboutGuiClose:
+	Gui, KblAbout:Destroy
+Return
+
+; 安装单独交接：先校验、备份，再退出旧进程；替换或启动失败时恢复备份。
+KblInstallConfirmed() {
+	global KblUpdater, APPVersion, KblLife, KblInstallWatch, KblInstallHandle
+	Verified := KblUpdater.Verified, Release := KblUpdater.Release
+	If (!IsObject(Verified) || !KblIsNewer(Release.Tag,APPVersion))
+		Return
+	MsgBox, 49, 安装并重启, % "安装 " Release.Tag " 并重启 KBLAutoSwitch？`n现有 INI 不会被发布文件覆盖，旧版本与配置会先备份。"
+	IfMsgBox, Cancel
+		Return
+	Stage := ""
+	Try {
+		Target := KblLife.Path
+		SplitPath, Target, Name, Dir, Ext
+		Source := Verified.Job.Dir "\asset.part"
+		KblValidateAsset(Source,KblUpdater.Kind,Release.Tag,Release.Size,Verified.Hash)
+		Stage := KblTempDir(Dir,".kbl-update-")
+		Helper := Stage "\worker." Ext
+		FileCopy, %Target%, %Helper%
+		If (ErrorLevel)
+			Throw Exception("无法复制安装执行程序。")
+		FileCopy, %Source%, % Stage "\payload.bin"
+		If (ErrorLevel)
+			Throw Exception("无法复制已下载的文件。")
+		OldLen := KblReadFile(Helper, Bytes, 33554432)
+		OldHash := KblSha256(&Bytes,OldLen)
+		KblWriteText(Stage "\manifest.txt", Name "`r`n" OldHash "`r`n" Release.Tag "`r`n" Release.Size "`r`n" Verified.Hash)
+		KblUpdater.State := "installing", KblInstallWatch := Stage
+		Run, % KblCommand(Helper,"--_apply-update"), %Stage%, UseErrorLevel, Pid
+		If (ErrorLevel="ERROR")
+			Throw Exception("无法启动安装程序。")
+		KblInstallHandle := DllCall("OpenProcess","UInt",0x100000,"Int",0,"UInt",Pid,"Ptr")
+		KblDropJob(Verified.Job), KblUpdater.Verified := 0
+		SetTimer, KblWatchInstall, 350
+		KblRenderUpdate()
+	} Catch Error {
+		If (Stage!="")
+			KblCleanUpdateStage(Stage)
+		KblDropJob(Verified.Job), KblUpdater.Verified := 0
+		KblUpdateError(Error.Message, "check")
+	}
+}
+
+KblWatchInstall() {
+	global KblInstallWatch, KblInstallHandle
+	File := KblInstallWatch "\outcome.txt"
+	If (!FileExist(File) && KblInstallHandle && DllCall("WaitForSingleObject","Ptr",KblInstallHandle,"UInt",0,"UInt")=0x102)
+		Return
+	SetTimer, KblWatchInstall, Off
+	If (KblInstallHandle)
+		DllCall("CloseHandle","Ptr",KblInstallHandle), KblInstallHandle := 0
+	Result := ""
+	Try FileRead, Result, *P65001 %File%
+	KblUpdateError(Result="" ? "安装程序提前退出，未返回结果。" : Trim(Result,"`r`n"), "check")
+}
+
+KblApplyUpdate() {
+	global APPVersion
+	Stage := A_ScriptDir, Life := 0, Gate := 0, Replaced := 0, Stopped := 0, Target := "", Backup := ""
+	If !RegExMatch(Stage,"i)\\\.kbl-update-[a-f0-9]{32}$")
+		ExitApp, 2
+	Try {
+		Len := KblReadFile(Stage "\manifest.txt", Bytes, 2048)
+		Lines := StrSplit(Trim(KblDecodeBytes(&Bytes,Len,65001),"`r`n"),"`n","`r")
+		Name := Lines[1], Tag := Lines[3], Size := Lines[4], Hash := Lines[5], OldHash := Lines[2]
+		If (Lines.Length()!=5 || !RegExMatch(Name,"i)^[^\\/:*?""<>|\x00-\x1F]+\.(exe|ahk)$", M)
+			|| !RegExMatch(OldHash,"^[a-f0-9]{64}$") || !RegExMatch(Size,"^[1-9]\d{0,7}$") || !KblIsNewer(Tag,APPVersion)
+			|| ((M1="exe")!=!!A_IsCompiled))
+			Throw Exception("安装清单不正确。")
+		SplitPath, Stage,, Parent
+		Target := Parent "\" Name, IniPath := Parent "\KBLAutoSwitch.ini"
+		Life := KblLifeContext(Target)
+		If (Life.Path!=Target)
+			Throw Exception("安装目标不是同一目录中的常规文件。")
+		Gate := KblAcquire(Life.Key ".transition",0,3)
+		Payload := Stage "\payload.bin"
+		Kind := !A_IsCompiled ? "KBLAutoSwitch.ahk" : (A_PtrSize=8 ? "KBLAutoSwitch-x64.exe" : "KBLAutoSwitch-x86.exe")
+		KblValidateAsset(Payload, Kind, Tag, Size, Hash)
+		If (KblBinaryHash(Target)!=OldHash || KblBinaryHash(A_ScriptFullPath)!=OldHash)
+			Throw Exception("安装前的程序文件已改变。")
+		Attr := FileExist(Target)
+		If (!Attr || InStr(Attr,"R") || InStr(Attr,"L"))
+			Throw Exception("目标只读或不是普通文件，未执行替换。")
+		Root := Parent "\KBLAutoSwitch-backups"
+		FileCreateDir, %Root%
+		Backup := KblTempDir(Root, APPVersion "-" A_Now "-")
+		BakFile := Backup "\" Name
+		FileCopy, %Target%, %BakFile%
+		If (ErrorLevel || KblBinaryHash(BakFile)!=OldHash)
+			Throw Exception("旧程序备份未通过验证。")
+		If FileExist(IniPath) {
+			IniHash := KblIniDecode(IniPath).Hash, BakIni := Backup "\KBLAutoSwitch.ini"
+			FileCopy, %IniPath%, %BakIni%
+			If (ErrorLevel || KblIniFingerprint(BakIni)!=IniHash)
+				Throw Exception("配置备份未通过验证。")
+		}
+		KblStopInstance(Life), Stopped := 1
+		If (KblBinaryHash(Target)!=OldHash || KblBinaryHash(Payload)!=Hash)
+			Throw Exception("程序或暂存文件在交接期间改变。")
+		If !DllCall("MoveFileExW","WStr",Payload,"WStr",Target,"UInt",9)
+			Throw Exception("无法替换程序：" A_LastError)
+		Replaced := 1
+		KblStartResident(Life)
+		Try KblWriteText(Stage "\outcome.txt", "ok")
+		Code := 0
+	} Catch Error {
+		Reason := Error.Message, Code := 4
+		If (Stopped) {
+			Try {
+				If (Replaced) {
+					KblStopInstance(Life)
+					Restore := Stage "\restore.bin"
+					FileCopy, %BakFile%, %Restore%
+					If (ErrorLevel || KblBinaryHash(Restore)!=OldHash || !DllCall("MoveFileExW","WStr",Restore,"WStr",Target,"UInt",9))
+						Throw Exception("无法恢复程序备份。")
+				}
+				KblStartResident(Life)
+				Reason .= "`n已恢复旧版并确认运行。"
+			} Catch Rollback {
+				Reason .= "`n恢复未完成：" Rollback.Message
+			}
+		}
+		If (Backup!="")
+			Reason .= "`n备份：" Backup
+		Try KblWriteText(Stage "\outcome.txt", Reason)
+		If (Stopped) {
+			MsgBox, 48, KBLAutoSwitch 更新未完成, %Reason%, 12
+		}
+	} Finally {
+		If (Gate)
+			KblRelease(Gate)
+	}
+	ExitApp, %Code%
+}
+
+KblBinaryHash(Path) {
+	Len := KblReadFile(Path, Data, 33554432)
+	Return KblSha256(&Data, Len)
+}
+
+KblCleanUpdateStage(Stage) {
+	If !RegExMatch(Stage,"i)\\\.kbl-update-[a-f0-9]{32}$")
+		Return
+	For _, Name in ["worker.ahk","worker.exe","manifest.txt","payload.bin","restore.bin","outcome.txt"]
+		Try FileDelete, % Stage "\" Name
+	Try FileRemoveDir, %Stage%
+}
+
+KblCleanupUpdateStages() {
+	; 只清理已结束且可删除执行文件的同目录暂存，不删除备份。
+	Loop, Files, %A_ScriptDir%\.kbl-update-*, D
+	{
+		Stage := A_LoopFileFullPath
+		If (!FileExist(Stage "\outcome.txt") || InStr(A_LoopFileAttrib,"L"))
+			Continue
+		Try FileDelete, % Stage "\worker.exe"
+		If (FileExist(Stage "\worker.exe"))
+			Continue
+		KblCleanUpdateStage(Stage)
+	}
+}
+
+KblNetworkWorker() {
+	Text =
+(Join`r`n `% `
+$ErrorActionPreference = 'Stop'
+$repo = 'https://github.com/HaleShaw/KBLAutoSwitch/releases/download/'
+$api = 'https://api.github.com/repos/HaleShaw/KBLAutoSwitch/releases/latest'
+$maxSize = 32MB
+$utf8 = New-Object System.Text.UTF8Encoding($false, $true)
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+function Result([string[]]$Lines) {
+    $temp = Join-Path $JobDir 'result.tmp'
+    [IO.File]::WriteAllLines($temp, $Lines, $utf8)
+    [IO.File]::Move($temp, (Join-Path $JobDir 'result.txt'))
+}
+function Request([string]$Url) {
+    $req = [Net.WebRequest]::Create($Url)
+    $req.UserAgent = 'KBLAutoSwitch-Release-Client'
+    $req.Accept = if ($Url -ceq $api) { 'application/vnd.github+json' } else { 'application/octet-stream' }
+    $req.Timeout = 12000
+    $req.ReadWriteTimeout = 12000
+    $req.MaximumAutomaticRedirections = 5
+    $req.AllowAutoRedirect = $Url -cne $api
+    $res = $req.GetResponse()
+    if ($res.ResponseUri.Scheme -cne 'https' -or $res.StatusCode -ne 200) { $res.Dispose(); throw 'invalid-response' }
+    $res
+}
+function Transfer($Response, [IO.Stream]$Destination, [long]$Limit) {
+    if ($Response.ContentLength -gt $Limit) { throw 'too-large' }
+    $stream = $Response.GetResponseStream()
+    try {
+        $buf = New-Object byte[] 65536
+        [long]$total = 0
+        while ($n = $stream.Read($buf, 0, $buf.Length)) {
+            $total += $n
+            if ($total -gt $Limit) { throw 'too-large' }
+            $Destination.Write($buf, 0, $n)
+            $Destination.Flush()
+        }
+        if ($Response.ContentLength -ge 0 -and $Response.ContentLength -ne $total) { throw 'size-mismatch' }
+    } finally { $stream.Dispose() }
+}
+function Text([string]$Url, [long]$Limit) {
+    $res = Request $Url
+    $mem = New-Object IO.MemoryStream
+    try {
+        Transfer $res $mem $Limit
+        $utf8.GetString($mem.ToArray()).TrimStart([char]0xFEFF)
+    } finally { $res.Dispose(); $mem.Dispose() }
+}
+function VersionTag([string]$Tag) { $Tag -cmatch '^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' }
+function AssetUrl([string]$Tag, [string]$Name) { $repo + $Tag + '/' + $Name }
+function CheckRelease($json) {
+    $tag = [string]$json.tag_name
+    if ($json.draft -or $json.prerelease) { Result @('none'); return }
+    if (!(VersionTag $tag)) { throw 'invalid-release-tag' }
+    $date = ([DateTimeOffset]::Parse([string]$json.published_at, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime.ToString('yyyy-MM-dd')
+    $match = @($json.assets | Where-Object { $_.name -ceq $Kind })
+    if ($match.Count -eq 0) { Result @('release',$tag,$date,'-', '0','-','0'); return }
+    if ($match.Count -ne 1) { throw 'duplicate-asset' }
+    $asset = $match[0]
+    if ($asset.browser_download_url -cne (AssetUrl $tag $Kind) -or $asset.size -le 0 -or $asset.size -gt $maxSize -or $asset.state -cne 'uploaded') { throw 'invalid-asset' }
+    $digest = '-'
+    if ([string]$asset.digest -cmatch '^sha256:([0-9a-fA-F]{64})$') { $digest = $Matches[1].ToLowerInvariant() }
+    $sum = @($json.assets | Where-Object { $_.name -ceq 'SHA256SUMS.txt' -and $_.browser_download_url -ceq (AssetUrl $tag 'SHA256SUMS.txt') -and $_.state -ceq 'uploaded' })
+    $hasSum = if ($sum.Count -eq 1) { '1' } else { '0' }
+    Result @('release', $tag, $date, $Kind, ([string]$asset.size), $digest, $hasSum)
+}
+function FetchAsset {
+    $lines = [IO.File]::ReadAllLines((Join-Path $JobDir 'request.txt'), $utf8)
+    if ($lines.Length -ne 4) { throw 'invalid-download-request' }
+    $tag, $sizeStr, $digest, $useSum = $lines
+    if (!(VersionTag $tag) -or $sizeStr -cnotmatch '^[1-9][0-9]{0,7}$') { throw 'invalid-download-request' }
+    $len = [long]$sizeStr
+    if ($len -gt $maxSize) { throw 'invalid-download-request' }
+    if ($digest -cnotmatch '^[0-9a-f]{64}$') {
+        if ($useSum -cne '1') { throw 'missing-sha256' }
+        $sums = Text (AssetUrl $tag 'SHA256SUMS.txt') 65536
+        $pat = '^([0-9a-fA-F]{64})[ \t]+\*?' + [Regex]::Escape($Kind) + '[ \t]*$'
+        $matchesFound = @($sums -split '\r?\n' | ForEach-Object { if ($_ -cmatch $pat) { $Matches[1].ToLowerInvariant() } })
+        if ($matchesFound.Count -ne 1) { throw 'invalid-sha256-list' }
+        $digest = $matchesFound[0]
+    }
+    $temp = Join-Path $JobDir 'asset.part'
+    $res = Request (AssetUrl $tag $Kind)
+    try {
+        $out = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+        try { Transfer $res $out $len } finally { $out.Dispose() }
+    } finally { $res.Dispose() }
+    if ((Get-Item -LiteralPath $temp).Length -ne $len) { throw 'size-mismatch' }
+    $crypto = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead($temp)
+    try { $sha = [BitConverter]::ToString($crypto.ComputeHash($file)).Replace('-', '').ToLowerInvariant() }
+    finally { $file.Dispose(); $crypto.Dispose() }
+    if ($sha -cne $digest) { throw 'sha256-mismatch' }
+    Result @('verified', $sha)
+}
+try {
+    if ($Kind -cnotmatch '^KBLAutoSwitch(?:\.ahk|-x(?:86|64)\.exe)$') { throw 'invalid-asset-kind' }
+    if ($Mode -ceq 'check') { CheckRelease ((Text $api 1MB) | ConvertFrom-Json) }
+    elseif ($Mode -ceq 'download') { FetchAsset }
+    else { throw 'invalid-action' }
+} catch [Net.WebException] {
+    $code = 0
+    if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; $_.Exception.Response.Dispose() }
+    if ($Mode -ceq 'check' -and $code -eq 404) { Result @('none') }
+    elseif ($code -in 403,429) { Result @('error','rate-limit') }
+    elseif ($code -gt 0) { Result @('error', ('http-' + $code)) }
+    elseif ($_.Exception.Status -eq [Net.WebExceptionStatus]::Timeout) { Result @('error','timeout') }
+    else { Result @('error','network') }
+} catch {
+    $code = [string]$_.Exception.Message
+    if ($code -cnotmatch '^[a-z0-9-]{3,40}$') { $code = 'invalid-response' }
+    Result @('error',$code)
+}
+)
+	Return Text
 }

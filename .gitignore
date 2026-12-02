@@ -1,0 +1,8 @@
+# Local configuration, recovery copies, and temporary files
+/KBLAutoSwitch.ini
+/KBLAutoSwitch.ini.*.bak
+/KBLAutoSwitch.ini.tmp.*
+/KBLAutoSwitch-backups/
+/.kbl-update-*/
+/__pycache__/
+/tests/__pycache__/
