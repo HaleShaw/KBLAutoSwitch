@@ -6,3 +6,5 @@
 /.kbl-update-*/
 /__pycache__/
 /tests/__pycache__/
+/KBLAutoSwitch.exe
+/KBLAutoSwitch-*.exe
