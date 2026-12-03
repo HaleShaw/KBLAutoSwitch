@@ -2,6 +2,9 @@ from pathlib import Path
 import hashlib, re, shutil, subprocess, sys, time, uuid
 import smoke as k
 app=k.app; ahk=k.ahk
+CURRENT_VERSION = re.search(r'global APPVersion := "(\d+\.\d+\.\d+)"', app.read_text(encoding="utf-8-sig")).group(1)
+_version_parts = CURRENT_VERSION.split(".")
+NEXT_VERSION = ".".join([*_version_parts[:2], str(int(_version_parts[2]) + 1)])
 
 def mutate(p,start='',tail='',replace=None):
     s=p.read_text(encoding='utf-8-sig')
@@ -96,6 +99,32 @@ KblTestModel:
     Verdict.Push(ResolveImeAction(2,0,0)=1)
     Verdict.Push(ResolveImeAction(3,-1,1)=-1)
     Verdict.Push(ResolveImeAction(4,0,1)=2)
+    ; 企微的跨进程网页焦点要区别于普通企微控件和其他 Chromium 宿主。
+    Verdict.Push(IsWxWorkCefFocus("WXWork.exe","WXWorkWeb.exe","Chrome_WidgetWin_1"))
+    Verdict.Push(IsWxWorkCefFocus("WXWork.exe","WXWorkWeb.exe","Chrome_RenderWidgetHostHWND"))
+    Verdict.Push(!IsWxWorkCefFocus("WXWork.exe","WXWork.exe","Chrome_WidgetWin_1"))
+    Verdict.Push(!IsWxWorkCefFocus("WXWork.exe","WXWorkWeb.exe","Edit"))
+    Verdict.Push(!IsWxWorkCefFocus("CIWORK-desk.exe","msedgewebview2.exe","Chrome_WidgetWin_1"))
+    Verdict.Push(!IsWxWorkCefFocus("Other.exe","WXWorkWeb.exe","Chrome_WidgetWin_1"))
+    Embedded := {Top:1, TopThread:2, Pid:3, Focus:4, Web:0, WxWorkHost:1, WxWorkCef:1, Ready:1}
+    Native := Embedded.Clone(), Native.WxWorkCef := 0
+    Verdict.Push(IsSameImeContext(Embedded,Embedded.Clone()) && !IsSameImeContext(Embedded,Native))
+    ; 从外部窗口切回企微后，外层可能先有焦点，之后才点进工作台网页。
+    Pending := 1
+    Verdict.Push(TakeImeActivation(Pending,Native) && Pending=2)
+    Verdict.Push(!TakeImeActivation(Pending,Native) && Pending=2)
+    Verdict.Push(TakeImeActivation(Pending,Embedded) && Pending=0)
+    Verdict.Push(!TakeImeActivation(Pending,Embedded) && !TakeImeActivation(Pending,Native))
+    ; 直接恢复网页焦点不应再补切外层。手动请求也会清空待应用的规则。
+    Pending := 1
+    Verdict.Push(TakeImeActivation(Pending,Embedded) && Pending=0 && !TakeImeActivation(Pending,Native))
+    Pending := 0
+    Verdict.Push(!TakeImeActivation(Pending,Embedded))
+    ; 非企微窗口仍只在首个就绪焦点应用一次，包括 CIWORK DESK。
+    Ciwork := {Web:1, WxWorkHost:0, WxWorkCef:0, Ready:0}, Pending := 1
+    Verdict.Push(!TakeImeActivation(Pending,Ciwork) && Pending=1)
+    Ciwork.Ready := 1
+    Verdict.Push(TakeImeActivation(Pending,Ciwork) && Pending=0 && !TakeImeActivation(Pending,Ciwork))
     Verdict.Push(KblIsNewer("v2.10.0","2.9.9"))
     Verdict.Push(!KblIsNewer("v2.5.0","2.5.0"))
     Verdict.Push(!KblIsNewer("v2.4.9","2.5.0"))
@@ -184,7 +213,7 @@ KblTestUI:
     Gui, KblAbout:Destroy
     SetFormat, IntegerFast, D
     Hash := Format("{:064}", 0)
-    KblAcceptRelease(["release","v2.5.1","2026-12-01","KBLAutoSwitch.ahk","1500",Hash,"0"])
+    KblAcceptRelease(["release","v__KBL_NEXT_VERSION__","2026-12-01","KBLAutoSwitch.ahk","1500",Hash,"0"])
     KblOpenUpdate()
     GuiControlGet, Before, KblUpdate:, % KblUpdater.View.Primary
     Update := WinExist("KBLAutoSwitch 检查更新 ahk_class AutoHotkeyGUI ahk_pid " KblPid())
@@ -196,7 +225,7 @@ KblTestUI:
         && Before="下载更新" && IsObject(Job) && !FileExist(Job.Dir) && !KblUpdater.Job && KblUpdater.State="available"
     KblWriteText(A_ScriptDir "\ui-test.txt", (OK ? "ok" : "failed") "`n" Before "`n" LinkControls)
 Return
-""",replace=slow_worker)
+""".replace("__KBL_NEXT_VERSION__", NEXT_VERSION),replace=slow_worker)
     try:
         start(p)
         result=wait_file(p.parent/'ui-test.txt')
@@ -210,14 +239,14 @@ def installed(mode):
     bak=p.read_bytes(); inibak=cfg.read_bytes(); digest=lambda b:hashlib.sha256(b).hexdigest()
     stage=p.parent/('.kbl-update-'+uuid.uuid4().hex); stage.mkdir()
     worker=stage/'worker.ahk'; worker.write_bytes(bak)
-    raw=p.read_text(encoding='utf-8-sig').replace('global APPVersion := "2.5.0"','global APPVersion := "2.5.1"')
+    raw=p.read_text(encoding='utf-8-sig').replace(f'global APPVersion := "{CURRENT_VERSION}"',f'global APPVersion := "{NEXT_VERSION}"')
     if mode=='rollback': raw=raw.replace('\n\tKblPublishReady()','\n\tExitApp, 4\n\tKblPublishReady()')
     if mode=='format': raw=raw.replace('#Requires AutoHotkey','#Requires AnotherProduct')
     payload=raw.encode('utf-8-sig')
     (stage/'payload.bin').write_bytes(payload)
     sha=digest(payload) if mode!='hash' else '0'*64
     size=len(payload) if mode!='size' else len(payload)+3
-    (stage/'manifest.txt').write_text(f'{p.name}\n{digest(bak)}\nv2.5.1\n{size}\n{sha}',encoding='utf8')
+    (stage/'manifest.txt').write_text(f'{p.name}\n{digest(bak)}\nv{NEXT_VERSION}\n{size}\n{sha}',encoding='utf8')
     try:
         start(p); old=status(p)
         k.call(worker,'--_apply-update',expect=0 if mode=='ok' else 4)
@@ -230,7 +259,7 @@ def installed(mode):
         else:
             assert old==end
         assert p.read_bytes()==(payload if mode=='ok' else bak)
-        assert k.call(p,'--version',expect=0)[1].strip()==('2.5.1' if mode=='ok' else '2.5.0')
+        assert k.call(p,'--version',expect=0)[1].strip()==(NEXT_VERSION if mode=='ok' else CURRENT_VERSION)
         print('install:',mode,'passed')
     finally: stop(p)
 

@@ -6,12 +6,16 @@ KBLAutoSwitch is a Windows utility for switching between Chinese and English inp
 
 [Downloads and updates](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [User guide (Chinese)](docs/wiki/Home.md) · [Troubleshooting (Chinese)](docs/wiki/故障排查.md)
 
+## What's new in 2.5.1
+
+Fixes input-mode switching and status synchronization in WeCom Workbench, and adds minimalist multi-resolution tray icons.
+
 ## Features
 
 - **Per-window input modes:** Choose Chinese mode in a Simplified Chinese IME (**中**), English mode in the same IME (**英**), or a separate US English keyboard layout (**ENG**).
 - **Custom hotkeys:** Configure left and right Shift separately, bind hotkeys or hotstrings to specific apps, and exclude windows from automatic switching or hotkeys.
-- **Input status indicators:** Show the current mode and Caps Lock state in the system tray, on the mouse pointer, or in an on-screen indicator. Customize the styles or use the bundled [minimalist pointer theme](docs/wiki/高级设置与RunAny.md#简洁版指针预览) (preview in Chinese).
-- **App compatibility:** Handles Shift taps for Chinese/English switching in CIWORK DESK's WebView2 input fields.
+- **Input status indicators:** Show the current mode and Caps Lock state in the system tray, on the mouse pointer, or in an on-screen indicator. Customize the styles or use the bundled [minimalist pointer theme](docs/wiki/高级设置与RunAny.md#简洁版指针预览) and [tray icons](docs/wiki/高级设置与RunAny.md#简洁版托盘图标) (previews in Chinese).
+- **App compatibility:** Supports Chinese/English switching in CIWORK DESK's WebView2 input fields and WeCom Workbench's embedded pages.
 
 ## Demos and interface
 

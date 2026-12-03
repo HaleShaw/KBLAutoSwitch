@@ -2,8 +2,8 @@
 ; 原作者：tong  ·  维护：HaleShaw
 ;@Ahk2Exe-SetName KBLAutoSwitch
 ;@Ahk2Exe-SetDescription KBLAutoSwitch 自动切换输入法
-;@Ahk2Exe-SetFileVersion 2.5.0.0
-;@Ahk2Exe-SetProductVersion 2.5.0
+;@Ahk2Exe-SetFileVersion 2.5.1.0
+;@Ahk2Exe-SetProductVersion 2.5.1
 #Requires AutoHotkey v1.1.33+
 #NoEnv
 #NoTrayIcon
@@ -28,7 +28,7 @@ Label_ScriptSetting:
 Label_DefVar:
 	global StartTick:=A_TickCount
 	global APPName := "KBLAutoSwitch"
-	global APPVersion := "2.5.0"
+	global APPVersion := "2.5.1"
 	global INI := A_ScriptDir "\KBLAutoSwitch.ini"
 	global AutoSwitchFrequency := 0
 
@@ -613,10 +613,8 @@ PollInputLanguage(Force:=0) {
 	ImeFocusSeen := Target
 	If (Observed.Mode>=0 && Target.Ready)
 		ImeLastConfirmed := {Target:Target, Observed:Observed, At:Now}
-	If (ImeActivationPending && Target.Ready && Auto_Switch=1) {
-		ImeActivationPending := 0
+	If (Auto_Switch=1 && TakeImeActivation(ImeActivationPending, Target))
 		QueueImeRequest(Target, RuleForImeWindow(Target), 1, 0, 1)
-	}
 	If (Auto_Switch=1 && !ImeQueue.Length()) {
 		If (IsObject(ImeShellRestore)) {
 			Restore := ImeShellRestore
@@ -644,6 +642,14 @@ PollInputLanguage(Force:=0) {
 		}
 	}
 	ProcessImeObservation(Target, Observed, Force)
+}
+
+TakeImeActivation(ByRef Pending, Target) {
+	; 1：等待窗口焦点；2：企微外层已处理，等待本次激活后的首个工作台网页焦点。
+	If (!Pending || !Target.Ready || (Pending=2 && !Target.WxWorkCef))
+		Return 0
+	Pending := Target.WxWorkHost && !Target.WxWorkCef ? 2 : 0
+	Return 1
 }
 
 IsImeWindowIn(Target, GroupName) {
@@ -680,7 +686,7 @@ CaptureImeTarget() {
 	If (!Focus || (Focus!=Top && !DllCall("IsChild", "Ptr", Top, "Ptr", Focus)))
 		Focus := Top
 	WinGetClass, Class, ahk_id %Top%
-	Web := 0, Console := 0, Ready := 1
+	Web := 0, WxWorkHost := 0, WxWorkCef := 0, Console := 0, Ready := 1
 	If (Class="Tauri Window" || Class="ConsoleWindowClass") {
 		WinGet, Exe, ProcessName, ahk_id %Top%
 		Web := Exe="CIWORK-desk.exe", Console := Class="ConsoleWindowClass"
@@ -688,11 +694,23 @@ CaptureImeTarget() {
 	If (Web) {
 		WinGetClass, FocusClass, ahk_id %Focus%
 		Ready := Focus!=Top && RegExMatch(FocusClass,"i)^(Chrome_(WidgetWin_\d+|RenderWidgetHostHWND)|WebView2)$") && DllCall("IsWindowVisible", "Ptr", Focus)
+	} Else If (Class="WeWorkWindow") {
+		WinGet, Exe, ProcessName, ahk_id %Top%
+		WxWorkHost := Exe="WXWork.exe"
+		If (WxWorkHost && Focus!=Top && DllCall("IsWindowVisible", "Ptr", Focus)) {
+			WinGet, FocusExe, ProcessName, ahk_id %Focus%
+			WinGetClass, FocusClass, ahk_id %Focus%
+			WxWorkCef := IsWxWorkCefFocus(Exe, FocusExe, FocusClass)
+		}
 	}
-	Context := {Top:Top, Focus:Focus, TopThread:TopThread, Pid:Pid, Class:Class, Web:Web, Ready:Ready}
+	Context := {Top:Top, Focus:Focus, TopThread:TopThread, Pid:Pid, Class:Class, Web:Web
+		, WxWorkHost:WxWorkHost, WxWorkCef:WxWorkCef, Ready:Ready}
 	Preferred := Top, Alt := 0
-	If (Web || (!Console && IsImeWindowIn(Context,"focus_control_ahk_group")))
-		Preferred := Focus, Alt := !Web && Focus!=Top ? Top : 0
+	; 企微网页的外层窗口有独立 IME，不能作为读写回退；CEF 仍走 IMM，不发送 Ctrl+Space。
+	If (Web || WxWorkCef)
+		Preferred := Focus
+	Else If (!Console && IsImeWindowIn(Context,"focus_control_ahk_group"))
+		Preferred := Focus, Alt := Focus!=Top ? Top : 0
 	Else If (!Console && Focus!=Top)
 		Alt := Focus
 	; 传统控制台只接受已验证的前台控制台宿主，不搜索任意 conhost 窗口。
@@ -701,6 +719,11 @@ CaptureImeTarget() {
 	If (DllCall("GetForegroundWindow", "Ptr")!=Top)
 		Return
 	Return MakeImeTarget(Context, Preferred, Alt)
+}
+
+IsWxWorkCefFocus(TopExe, FocusExe, FocusClass) {
+	Return TopExe="WXWork.exe" && FocusExe="WXWorkWeb.exe"
+		&& RegExMatch(FocusClass,"i)^Chrome_(WidgetWin_\d+|RenderWidgetHostHWND)$")
 }
 
 MakeImeTarget(Context, Hwnd, Alt) {
@@ -714,6 +737,7 @@ MakeImeTarget(Context, Hwnd, Alt) {
 IsSameImeContext(Left, Right) {
 	Return IsObject(Left) && IsObject(Right) && Left.Top=Right.Top && Left.TopThread=Right.TopThread
 		&& Left.Pid=Right.Pid && Left.Focus=Right.Focus && Left.Web=Right.Web && Left.Ready=Right.Ready
+		&& Left.WxWorkHost=Right.WxWorkHost && Left.WxWorkCef=Right.WxWorkCef
 }
 
 IsSameImeTarget(Left, Right) {
