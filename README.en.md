@@ -4,11 +4,9 @@
 
 KBLAutoSwitch is a Windows utility for switching between Chinese and English input. Set a preferred input mode for each window and let it switch as you change windows, or switch manually with a hotkey.
 
-[Downloads and updates](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [User guide (Chinese)](docs/wiki/Home.md) · [Troubleshooting (Chinese)](docs/wiki/故障排查.md)
+[Downloads and updates](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [User guide (Chinese)](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Troubleshooting (Chinese)](docs/wiki/故障排查.md) · [Issues](https://github.com/HaleShaw/KBLAutoSwitch/issues)
 
-## What's new in 2.5.1
-
-Fixes input-mode switching and status synchronization in WeCom Workbench, and adds minimalist multi-resolution tray icons.
+Current version: **2.5.2**. See [CHANGELOG.md](CHANGELOG.md) for earlier releases and the full change list.
 
 ## Features
 
@@ -83,6 +81,19 @@ The screenshot assigns Chinese and English to separate Shift keys. To toggle bot
 | `-s` / `--status` | Check whether an instance is ready |
 
 For a wake task in zTasker or a similar tool, pass `-r` to the executable instead of killing the existing process first. See [Command-line options and wake tasks (Chinese)](docs/wiki/命令行与唤醒.md) for all options, exit codes, and examples.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [User guide (Chinese)](docs/wiki/Home.md) | Overview of installation, window rules, status display and task automation |
+| [Installation and Sogou Wubi (Chinese)](docs/wiki/安装与搜狗五笔.md) | Release and source builds, the Shift setup and config migration |
+| [Window rules and exclusions (Chinese)](docs/wiki/窗口规则与屏蔽.md) | Rule priority, window matching, exclusion lists and focus controls |
+| [Advanced settings and RunAny (Chinese)](docs/wiki/高级设置与RunAny.md) | Window groups, hotstrings, candidate text, pointer and tray themes |
+| [Command-line options and wake tasks (Chinese)](docs/wiki/命令行与唤醒.md) | Options, exit codes and zTasker wake tasks |
+| [Updates and rollback (Chinese)](docs/wiki/更新与回退.md) | Update checks, installation, backup and restore |
+| [Troubleshooting (Chinese)](docs/wiki/故障排查.md) | Shift not working, mismatched indicators, config and restart issues |
+| [Release notes (Chinese)](docs/wiki/更新日志.md) | Version overview; the full list lives in [CHANGELOG.md](CHANGELOG.md) |
 
 ## Credits
 

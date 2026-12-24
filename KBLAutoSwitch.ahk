@@ -2,8 +2,8 @@
 ; 原作者：tong  ·  维护：HaleShaw
 ;@Ahk2Exe-SetName KBLAutoSwitch
 ;@Ahk2Exe-SetDescription KBLAutoSwitch 自动切换输入法
-;@Ahk2Exe-SetFileVersion 2.5.1.0
-;@Ahk2Exe-SetProductVersion 2.5.1
+;@Ahk2Exe-SetFileVersion 2.5.2.0
+;@Ahk2Exe-SetProductVersion 2.5.2
 #Requires AutoHotkey v1.1.33+
 #NoEnv
 #NoTrayIcon
@@ -28,7 +28,7 @@ Label_ScriptSetting:
 Label_DefVar:
 	global StartTick:=A_TickCount
 	global APPName := "KBLAutoSwitch"
-	global APPVersion := "2.5.1"
+	global APPVersion := "2.5.2"
 	global INI := A_ScriptDir "\KBLAutoSwitch.ini"
 	global AutoSwitchFrequency := 0
 
@@ -704,21 +704,43 @@ CaptureImeTarget() {
 		}
 	}
 	Context := {Top:Top, Focus:Focus, TopThread:TopThread, Pid:Pid, Class:Class, Web:Web
-		, WxWorkHost:WxWorkHost, WxWorkCef:WxWorkCef, Ready:Ready}
+		, WxWorkHost:WxWorkHost, WxWorkCef:WxWorkCef, Ready:Ready, CrossThread:0}
 	Preferred := Top, Alt := 0
 	; 企微网页的外层窗口有独立 IME，不能作为读写回退；CEF 仍走 IMM，不发送 Ctrl+Space。
 	If (Web || WxWorkCef)
 		Preferred := Focus
 	Else If (!Console && IsImeWindowIn(Context,"focus_control_ahk_group"))
 		Preferred := Focus, Alt := Focus!=Top ? Top : 0
-	Else If (!Console && Focus!=Top)
+	Else If (!Console && Focus!=Top) {
 		Alt := Focus
+		; XAML/WinUI 类应用把真正的输入控件放在独立线程，输入法上下文属于该线程。
+		; 此时必须直接读写焦点控件，否则操作的是外层窗口那套不参与输入的输入法。
+		If (IsCrossThreadImeFocus(Focus, Top, TopThread))
+			Preferred := Focus, Alt := 0, Context.CrossThread := 1
+	}
 	; 传统控制台只接受已验证的前台控制台宿主，不搜索任意 conhost 窗口。
 	If (Console && Exe!="conhost.exe" && Exe!="OpenConsole.exe")
 		Return
 	If (DllCall("GetForegroundWindow", "Ptr")!=Top)
 		Return
 	Return MakeImeTarget(Context, Preferred, Alt)
+}
+
+IsCrossThreadImeFocus(Focus, Top, TopThread) {
+	; 焦点控件与前台窗口同进程但不在同一线程，且该线程自带输入法时，
+	; 输入上下文就在焦点控件这一侧（XAML/WinUI 类应用的独立输入线程）。
+	If (!Focus || !Top || !TopThread || Focus=Top)
+		Return 0
+	FocusPid := 0, TopPid := 0
+	DllCall("GetWindowThreadProcessId", "Ptr", Focus, "UInt*", FocusPid, "UInt")
+	DllCall("GetWindowThreadProcessId", "Ptr", Top, "UInt*", TopPid, "UInt")
+	If (FocusPid!=TopPid)
+		Return 0
+	If (DllCall("GetWindowThreadProcessId", "Ptr", Focus, "Ptr", 0, "UInt")=TopThread)
+		Return 0
+	If (!DllCall("IsWindowVisible", "Ptr", Focus))
+		Return 0
+	Return DllCall("imm32\ImmGetDefaultIMEWnd", "Ptr", Focus, "Ptr")!=0
 }
 
 IsWxWorkCefFocus(TopExe, FocusExe, FocusClass) {
@@ -738,6 +760,7 @@ IsSameImeContext(Left, Right) {
 	Return IsObject(Left) && IsObject(Right) && Left.Top=Right.Top && Left.TopThread=Right.TopThread
 		&& Left.Pid=Right.Pid && Left.Focus=Right.Focus && Left.Web=Right.Web && Left.Ready=Right.Ready
 		&& Left.WxWorkHost=Right.WxWorkHost && Left.WxWorkCef=Right.WxWorkCef
+		&& Left.CrossThread=Right.CrossThread
 }
 
 IsSameImeTarget(Left, Right) {
@@ -815,7 +838,7 @@ QueueImeRequest(Target, Action, Automatic:=0, ResetOnly:=0, Activation:=0) {
 		Return
 	ImeQueue.Push({Target:Target, Action:Action, Wanted:-1, Auto:Automatic, ResetOnly:ResetOnly, Activation:Activation
 		, Created:ImeNow(), Deadline:0, Due:0, Wrote:0, NoRetry:0, LayoutAttempts:0
-		, OpenAttempts:0, ConvAttempts:0, WebAttempts:0, HandledComposition:0})
+		, OpenAttempts:0, ConvAttempts:0, WebAttempts:0, HotkeyAttempts:0, HandledComposition:0})
 }
 
 setKBLlLayout(Action:=0, Source:=0) {
@@ -919,6 +942,14 @@ AdvanceImeRequest(Request, Target, Observed) {
 		Request.WebAttempts++, Request.Wrote := 1
 		SendInput, ^{Space}
 		Request.Due := ImeNow()+110
+	} Else If (Target.CrossThread && Observed.Ime) {
+		; XAML/WinUI 类应用的输入法是 TSF 服务，IMC_SETOPENSTATUS 与 IMC_SETCONVERSIONMODE 都写不进去，
+		; 只有把输入法自己的中英切换键（Ctrl+Space）送进去才会真正切换。
+		If (Request.HotkeyAttempts<Limit) {
+			Request.HotkeyAttempts++, Request.Wrote := 1
+			SendInput, ^{Space}
+			Request.Due := ImeNow()+150
+		}
 	} Else If (Observed.Ime && Observed.Open>=0) {
 		If (Observed.Open!=(Wanted=0) && Request.OpenAttempts<Limit) {
 			Request.OpenAttempts++, Request.Wrote := 1

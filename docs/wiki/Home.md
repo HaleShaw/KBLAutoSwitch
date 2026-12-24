@@ -1,10 +1,6 @@
 # KBLAutoSwitch 使用指南
 
-KBLAutoSwitch 可以按窗口切换中英文输入，也可以通过热键手动操作。本指南介绍安装、窗口规则、状态显示、任务自动化和常见问题。
-
-## 2.5.1 更新
-
-修复企业微信工作台输入模式切换与状态同步，新增[简洁版多尺寸托盘图标](高级设置与RunAny.md#简洁版托盘图标)。
+KBLAutoSwitch 可以按窗口切换中英文输入，也可以通过热键手动操作。本指南介绍安装、窗口规则、状态显示、任务自动化和常见问题。当前发布版本 **2.5.2**，历史版本与变更记录见[更新日志](更新日志.md)。
 
 ## 从这里开始
 
@@ -54,5 +50,6 @@ KBLAutoSwitch 可以按窗口切换中英文输入，也可以通过热键手动
 | [命令行与唤醒](命令行与唤醒.md) | 参数、退出码与 zTasker 任务 |
 | [更新与回退](更新与回退.md) | 检查更新、安装、备份与恢复 |
 | [故障排查](故障排查.md) | Shift、CIWORK DESK、状态显示、配置和重启问题 |
+| [更新日志](更新日志.md) | 各版本概览，完整记录见仓库 CHANGELOG.md |
 
 [项目仓库](https://github.com/HaleShaw/KBLAutoSwitch) · [下载与更新](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [原作者帮助文档](https://docs.qq.com/doc/DWHFxVXBNbWNxcWpa)

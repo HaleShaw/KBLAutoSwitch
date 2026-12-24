@@ -4,11 +4,9 @@
 
 KBLAutoSwitch 是 Windows 上的中英文输入法切换工具。你可以为不同窗口指定输入模式，切换窗口时自动应用，也可以随时用热键手动切换。
 
-[下载与更新](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [使用文档](docs/wiki/Home.md) · [故障排查](docs/wiki/故障排查.md)
+[下载与更新](https://github.com/HaleShaw/KBLAutoSwitch/releases) · [使用文档](docs/wiki/Home.md) · [更新日志](CHANGELOG.md) · [故障排查](docs/wiki/故障排查.md) · [问题反馈](https://github.com/HaleShaw/KBLAutoSwitch/issues)
 
-## 2.5.1 更新
-
-修复企业微信工作台输入模式切换与状态同步，新增简洁版多尺寸托盘图标。
+当前版本 **2.5.2**；历史版本与完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 主要功能
 
@@ -83,6 +81,19 @@ KBLAutoSwitch 是 Windows 上的中英文输入法切换工具。你可以为不
 | `-s` / `--status` | 查询是否有已就绪的实例 |
 
 要在 zTasker 等工具中配置唤醒重启，请把 `-r` 作为参数传给程序，无须先结束进程。完整参数、退出码及示例见[命令行与唤醒](docs/wiki/命令行与唤醒.md)。
+
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [使用指南](docs/wiki/Home.md) | 安装、窗口规则、状态显示与任务自动化的总览 |
+| [安装与搜狗五笔](docs/wiki/安装与搜狗五笔.md) | 发布版与源码运行、单按 Shift 的设置、配置迁移 |
+| [窗口规则与屏蔽](docs/wiki/窗口规则与屏蔽.md) | 规则优先级、窗口匹配、屏蔽列表与焦点控件 |
+| [高级设置与 RunAny](docs/wiki/高级设置与RunAny.md) | 窗口组、热字串、候选文字、指针与托盘主题 |
+| [命令行与唤醒](docs/wiki/命令行与唤醒.md) | 命令行参数、退出码与 zTasker 唤醒任务 |
+| [更新与回退](docs/wiki/更新与回退.md) | 检查更新、安装、备份与恢复 |
+| [故障排查](docs/wiki/故障排查.md) | Shift 无效、状态显示不一致、配置与重启问题 |
+| [更新日志](docs/wiki/更新日志.md) | 各版本概览，完整记录见 [CHANGELOG.md](CHANGELOG.md) |
 
 ## 来源与致谢
 
